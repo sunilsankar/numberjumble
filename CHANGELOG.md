@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.0.1] - 2026-12-22
+### Added
+- Release workflow binary for Linux ARM64 (`aarch64-unknown-linux-gnu`).
+
 ## [1.0.0] - 2026-12-22
 ### Added
 - Single-binary Rust (`axum` + `rust-embed`) server hosting the Number Jumble web app and WebSocket rooms (`/ws/room/{room_code}`).
