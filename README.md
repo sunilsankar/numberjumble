@@ -1,0 +1,60 @@
+# Number Jumble — Webapp & Rust Server (`axum` + `rust-embed`)
+
+A self-contained **Rust** web application that compiles the complete **Number Jumble** frontend (`public/`) into a single release binary and powers **simultaneous multi-player online rooms** over WebSockets (`/ws/room/{room_code}`).
+
+## Features
+- **Three game modes in the browser:**
+  - **Solo:** Single-player concentration mode with custom display name and local personal bests.
+  - **Pass & Play (2P):** Local turn-by-turn mode on one device with custom Player 1 & Player 2 names.
+  - **Online Room (2–4 Players):** Waiting room until everyone joins and marks Ready, then a simultaneous real-time race via WebSockets (`ws`/`wss`) with custom display names, invite links (`?mode=ONLINE&room=CODE`), server-authoritative round timers, race claim arbitration, and live leaderboards.
+- **Custom timer & boards:** Quick timer presets (`5s`, `10s`, `15s`, `30s`) plus custom seconds per number (`1–300s`), `1–30` / `1–50` / `1–100` ranges, **Scattered Field**, **Shuffled Grid**, and **Classic Circle** layouts, and **Focus** vs. **Arcade** rules.
+- **Single-binary static hosting:** Release builds embed all HTML, CSS, JS, SVG, and preset JSON assets inside the executable via `rust-embed` (`8.14.0`). Debug builds (`cargo run`) serve straight from `public/` on disk.
+- **Health & preset APIs:**
+  - `GET /health` — JSON status & active WebSocket room count.
+  - `GET /api/preset/classic` — Serves `assets/classic_sheet_1_to_100.json`.
+- **Authoritative WebSocket Room Engine (`GET /ws/room/{room_code}`):**
+  - Bounds memory with max message size (`16 KiB`), max peers per room (`4`), max active rooms (`1000`), and automatic cleanup when the last peer disconnects.
+  - Waiting room gates start until at least 2 players have joined and marked Ready (`SetReady`), locks active matches against mid-game joins, runs the round clock & timeout reveal (`1.2s`), resolves simultaneous claim races cleanly, and promotes a new host if the host leaves.
+- **Security & hygiene:** Path-traversal blocking, `nosniff` / `DENY` / `no-referrer` headers, graceful `SIGINT`/`SIGTERM` shutdown, and zero `unsafe` code.
+
+## Quick Start (Local)
+Requires **Rust 1.85+** (edition `2024`; Docker image uses **Rust `1.100.1`**).
+
+```bash
+# Development (serves public/ from disk on http://0.0.0.0:8080)
+cargo run
+
+# Run unit tests
+cargo test
+
+# Optimized single-binary release build (embeds public/ inside target/release/number-jumble-server)
+cargo build --release
+PORT=8080 ./target/release/number-jumble-server
+```
+
+## Quick Start (Docker)
+```bash
+docker build -t number-jumble-rust .
+docker run --rm -p 8080:8080 number-jumble-rust
+```
+
+Open `http://localhost:8080` to play, or check `http://localhost:8080/health`.
+
+## Environment Variables
+| Variable | Default | Description |
+| :--- | :--- | :--- |
+| `HOST` | `0.0.0.0` | Bind IP address |
+| `PORT` | `8080` | HTTP / WebSocket listen port |
+
+## WebSocket Room Protocol (`/ws/room/{room_code}`)
+Clients send JSON objects tagged by `"type"` with camelCase fields:
+```json
+{"type":"Join","name":"Alice"}
+{"type":"SetReady","ready":true}
+{"type":"SetMaxPlayers","maxPlayers":4}
+{"type":"StartMatch","maxNumber":100,"roundDurationMs":15000,"layout":"SCATTERED_FIELD","ruleMode":"FOCUS","boardSeed":12345}
+{"type":"ClaimNumber","value":55}
+{"type":"ReturnLobby"}
+```
+Server emits:
+- `Welcome`, `RoomSnapshot`, `PlayersUpdated`, `NumberClaimed`, `WrongTap`, `RoundTimedOut`, `NextRound`, `MatchFinished`, and `ErrorMessage`.

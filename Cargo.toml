@@ -1,0 +1,19 @@
+[package]
+name = "number-jumble-server"
+version = "0.1.0"
+edition = "2024"
+description = "Single-binary Rust (Axum) deployment server for Number Jumble with embedded web assets and WebSocket room relay"
+
+[dependencies]
+axum = { version = "0.8.9", features = ["ws"] }
+futures-util = "0.3.34"
+rust-embed = { version = "8.14.0", features = ["mime-guess"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1.0.157"
+tokio = { version = "1.54", features = ["macros", "rt-multi-thread", "net", "signal", "sync", "time"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true

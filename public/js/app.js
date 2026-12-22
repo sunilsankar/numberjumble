@@ -1,0 +1,1755 @@
+/* Main application controller: state machine, monotonic timer, online rooms, overlays & shortcuts */
+(function (root) {
+  'use strict';
+  const NJ = (root.NumberJumble = root.NumberJumble || {});
+  const { BoardGenerator, Engine, Storage, Audio, Online } = NJ;
+
+  const TIMEOUT_REVEAL_MS = 1200;
+  const HANDOFF_BEAT_MS = 260;
+  const PRESET_TIMERS = [5, 10, 15, 30];
+
+  const LAYOUT_SUBTITLES = {
+    SCATTERED_FIELD: 'Uses the full rectangular viewport with generous non-overlapping spacing.',
+    SHUFFLED_GRID: 'Crisp Schulte-table-style matrix with tactile buttons and keyboard focus.',
+    CLASSIC_CIRCLE: 'Optional preset matching the exact coordinates of the 1–100 circle sheet.'
+  };
+
+  const LAYOUT_LABELS = {
+    SCATTERED_FIELD: 'Scattered Field',
+    SHUFFLED_GRID: 'Shuffled Grid',
+    CLASSIC_CIRCLE: 'Classic Circle'
+  };
+
+  function el(id) {
+    return document.getElementById(id);
+  }
+
+  function isEffectiveDark(themeMode) {
+    if (themeMode === 'DARK') return true;
+    if (themeMode === 'LIGHT') return false;
+    return Boolean(root.matchMedia && root.matchMedia('(prefers-color-scheme: dark)').matches);
+  }
+
+  function applyTheme(themeMode) {
+    const html = document.documentElement;
+    if (themeMode === 'LIGHT') html.setAttribute('data-theme', 'light');
+    else if (themeMode === 'DARK') html.setAttribute('data-theme', 'dark');
+    else html.removeAttribute('data-theme');
+  }
+
+  function clampTimerSeconds(raw) {
+    const n = Math.round(Number(raw));
+    if (!Number.isFinite(n)) return 15;
+    return Math.max(1, Math.min(300, n));
+  }
+
+  function init() {
+    let settings = Storage.loadSettings();
+    applyTheme(settings.themeMode);
+    Audio.setPreferences(settings.soundEnabled, settings.hapticsEnabled);
+
+    // Parse optional challenge or room URL parameters strictly
+    const params = new URLSearchParams(root.location.search);
+    let initialSeed = '';
+    let initialRoomCode = '';
+    if (params.has('seed')) initialSeed = params.get('seed').slice(0, 32);
+    if (params.has('timer')) {
+      const t = Math.round(Number(params.get('timer')));
+      if (Number.isFinite(t) && t >= 1 && t <= 300) settings.timerSeconds = t;
+    }
+    if (params.has('max')) {
+      const m = Number(params.get('max'));
+      if (m === 30 || m === 50 || m === 100) settings.maxNumber = m;
+    }
+    if (params.has('layout')) {
+      const l = params.get('layout');
+      if (l === 'SCATTERED_FIELD' || l === 'SHUFFLED_GRID' || l === 'CLASSIC_CIRCLE') {
+        settings.layout = l;
+      }
+    }
+    if (params.has('rule')) {
+      const r = params.get('rule');
+      if (r === 'FOCUS' || r === 'ARCADE') settings.ruleMode = r;
+    }
+    if (params.has('mode')) {
+      const gm = params.get('mode');
+      if (gm === 'SOLO' || gm === 'PASS_AND_PLAY' || gm === 'ONLINE') settings.mode = gm;
+    }
+    if (params.has('room')) {
+      const rc = Online.normalizeRoomCode(params.get('room'));
+      if (rc) {
+        initialRoomCode = rc;
+        settings.mode = 'ONLINE';
+      }
+    }
+
+    // DOM References
+    const screens = {
+      HOME: el('screen-home'),
+      GAME: el('screen-game'),
+      RESULTS: el('screen-results')
+    };
+
+    const seedInput = el('seed-input');
+    const p1Label = el('player1-label');
+    const p1Input = el('player1-input');
+    const p2Field = el('player2-field');
+    const p2Input = el('player2-input');
+    const onlineRoomWrap = el('online-room-wrap');
+    const onlineCreateBox = el('online-create-box');
+    const onlineJoinBox = el('online-join-box');
+    const matchSettingsWrap = el('match-settings-wrap');
+    const roomCodeInput = el('room-code-input');
+    const customTimerInput = el('custom-timer-input');
+    const customTimerChip = customTimerInput.closest('.custom-timer-chip');
+    const btnStartLabel = el('btn-start-label');
+    const layoutSubtitle = el('layout-subtitle');
+    const bestBanner = el('best-banner');
+    const bestFoundText = el('best-found-text');
+    const bestMetaText = el('best-meta-text');
+
+    const targetLabel = el('target-label');
+    const targetPill = el('target-pill');
+    const hudScores = el('hud-scores');
+    const timerFill = el('timer-fill');
+    const timerText = el('timer-text');
+    const penaltyBadge = el('penalty-badge');
+    const btnPause = el('btn-pause');
+    const btnZoomReset = el('btn-zoom-reset');
+    const zoomHint = el('zoom-hint');
+
+    const canvasWrap = el('canvas-wrap');
+    const gameCanvas = el('game-canvas');
+    const gridBoard = el('grid-board');
+
+    const overlayHandoff = el('overlay-handoff');
+    const handoffCard = el('handoff-card');
+    const handoffKicker = el('handoff-kicker');
+    const handoffTitle = el('handoff-title');
+
+    const overlayPause = el('overlay-pause');
+    const pauseRemainingText = el('pause-remaining-text');
+
+    const overlayOnlineLobby = el('overlay-online-lobby');
+    const lobbyTitle = el('lobby-title');
+    const lobbyNameInput = el('lobby-name-input');
+    const lobbySizeWrap = el('lobby-size-wrap');
+    const lobbyConfigSummary = el('lobby-config-summary');
+    const lobbyPlayersLabel = el('lobby-players-label');
+    const lobbyPlayersList = el('lobby-players-list');
+    const lobbyStatusBanner = el('lobby-status-banner');
+    const lobbyBtnReady = el('lobby-btn-ready');
+    const lobbyBtnStart = el('lobby-btn-start');
+    const lobbyBtnSettings = el('lobby-btn-settings');
+
+    const btnPlayNew = el('btn-play-new');
+    const btnRematch = el('btn-rematch');
+    const btnResultsLobby = el('btn-results-lobby');
+    const resultsWaitingNote = el('results-waiting-note');
+
+    const modalHowto = el('modal-howto');
+    const toastEl = el('toast');
+    const confettiCanvas = el('confetti-canvas');
+
+    // Active session state
+    let activeScreen = 'HOME';
+    let lastAspectRatio = 0.72;
+    let rafTimerId = null;
+    let transitionTimeoutId = null;
+    let toastTimeoutId = null;
+    let nameSyncTimeoutId = null;
+    let stopConfetti = () => {};
+
+    let onlineAction = initialRoomCode ? 'JOIN' : 'CREATE';
+    let createRoomSize = 4;
+
+    let online = {
+      connected: false,
+      intentionalLeave: false,
+      lobbyMinimized: false,
+      pendingCreateSize: 0,
+      roomCode: '',
+      myPlayerId: 0,
+      mySlot: 0,
+      hostId: 0,
+      maxPlayers: 4,
+      phase: 'LOBBY',
+      players: [],
+      lockoutUntil: 0
+    };
+
+    let game = {
+      config: null,
+      phase: 'READY', // READY | PLAYING | PAUSED | TIMEOUT_REVEAL | TURN_TRANSITION | TURN_HANDOFF | COMPLETED
+      pausedByUser: false,
+      nodes: [],
+      targetQueue: [],
+      targetNumber: null,
+      activePlayer: 'P1',
+      p1: Engine.createEmptyStats('Player 1'),
+      p2: Engine.createEmptyStats('Player 2'),
+      findRecords: [],
+      completedCount: 0,
+      remainingMs: 15000,
+      deadlineMs: 0,
+      lastTickSec: -1
+    };
+
+    const canvasRenderer = NJ.createCanvasRenderer(gameCanvas, {
+      onNodeTap: handleNodeTap,
+      onAspectRatio: (ratio) => {
+        if (ratio > 0.25 && ratio < 4) lastAspectRatio = ratio;
+      },
+      onZoomChange: (isZoomed) => {
+        btnZoomReset.hidden = !isZoomed || !game.config || game.config.layout === 'SHUFFLED_GRID';
+      },
+      onFirstZoom: () => {
+        zoomHint.classList.add('zoom-hint--hidden');
+      }
+    });
+
+    const gridRenderer = NJ.createGridRenderer(gridBoard, handleNodeTap);
+
+    const onlineClient = Online.createOnlineClient({
+      onOpen: (roomCode) => {
+        online.intentionalLeave = false;
+        online.roomCode = roomCode;
+        roomCodeInput.value = roomCode;
+        lobbyNameInput.value = p1Input.value.trim() || settings.player1Name;
+      },
+      onMessage: handleOnlineMessage,
+      onClose: () => {
+        const wasConnected = online.connected;
+        const intentional = online.intentionalLeave;
+        resetOnlineState();
+        overlayOnlineLobby.hidden = true;
+        syncHomeUI();
+        if (wasConnected && !intentional) {
+          showToast('Disconnected from room.');
+          if (activeScreen !== 'HOME' && game.config && game.config.mode === 'ONLINE') {
+            quitToHome();
+          }
+        }
+      },
+      onError: (msg) => {
+        showToast(msg);
+      }
+    });
+
+    function resetOnlineState() {
+      online = {
+        connected: false,
+        intentionalLeave: false,
+        lobbyMinimized: false,
+        pendingCreateSize: 0,
+        roomCode: '',
+        myPlayerId: 0,
+        mySlot: 0,
+        hostId: 0,
+        maxPlayers: 4,
+        phase: 'LOBBY',
+        players: [],
+        lockoutUntil: 0
+      };
+    }
+
+    function isOnlineHost() {
+      return online.connected && online.myPlayerId !== 0 && online.myPlayerId === online.hostId;
+    }
+
+    function currentDisplayName() {
+      return p1Input.value.trim() || settings.player1Name || 'Player 1';
+    }
+
+    function formatSettingsSummary() {
+      const range = settings.maxNumber === 30 ? '1–30' : settings.maxNumber === 50 ? '1–50' : '1–100';
+      const layoutName = LAYOUT_LABELS[settings.layout] || settings.layout;
+      const ruleName = settings.ruleMode === 'ARCADE' ? 'Arcade (-2s lock)' : 'Focus';
+      return `${range} · ${settings.timerSeconds}s/num · ${layoutName} · ${ruleName}`;
+    }
+
+    function showToast(msg) {
+      toastEl.textContent = msg;
+      toastEl.hidden = false;
+      if (toastTimeoutId) root.clearTimeout(toastTimeoutId);
+      toastTimeoutId = root.setTimeout(() => {
+        toastEl.hidden = true;
+      }, 2200);
+    }
+
+    function showScreen(name) {
+      activeScreen = name;
+      Object.keys(screens).forEach((k) => {
+        screens[k].hidden = k !== name;
+      });
+      if (name !== 'RESULTS') {
+        stopConfetti();
+        stopConfetti = () => {};
+      }
+    }
+
+    function syncHomeUI() {
+      document.querySelectorAll('[data-setting]').forEach((btn) => {
+        const key = btn.dataset.setting;
+        const val = btn.dataset.value;
+        const active = String(settings[key]) === val;
+        btn.classList.toggle('chip--active', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
+
+      if (document.activeElement !== customTimerInput) {
+        customTimerInput.value = String(settings.timerSeconds);
+      }
+      customTimerChip.classList.toggle('custom-timer-chip--active', !PRESET_TIMERS.includes(settings.timerSeconds));
+
+      const isPassAndPlay = settings.mode === 'PASS_AND_PLAY';
+      const isOnline = settings.mode === 'ONLINE';
+      const isOnlineJoin = isOnline && onlineAction === 'JOIN';
+
+      p1Label.textContent = isPassAndPlay ? 'Player 1 (Indigo Circle)' : 'Your Name';
+      p1Label.classList.toggle('label-p1', isPassAndPlay);
+      p2Field.hidden = !isPassAndPlay;
+      onlineRoomWrap.hidden = !isOnline;
+      onlineCreateBox.hidden = !isOnline || isOnlineJoin;
+      onlineJoinBox.hidden = !isOnline || !isOnlineJoin;
+      matchSettingsWrap.hidden = isOnlineJoin;
+
+      document.querySelectorAll('[data-online-action]').forEach((btn) => {
+        const active = btn.dataset.onlineAction === onlineAction;
+        btn.classList.toggle('chip--active', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
+      document.querySelectorAll('[data-create-size]').forEach((btn) => {
+        const active = Number(btn.dataset.createSize) === createRoomSize;
+        btn.classList.toggle('chip--active', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
+
+      if (document.activeElement !== p1Input) p1Input.value = settings.player1Name;
+      if (document.activeElement !== p2Input) p2Input.value = settings.player2Name;
+      if (initialSeed && !seedInput.value) seedInput.value = initialSeed;
+      if (initialRoomCode && !roomCodeInput.value) {
+        roomCodeInput.value = initialRoomCode;
+        initialRoomCode = '';
+      }
+      layoutSubtitle.textContent = LAYOUT_SUBTITLES[settings.layout] || '';
+
+      if (isOnline) {
+        btnStartLabel.textContent = online.connected
+          ? `RETURN TO WAITING ROOM (${online.roomCode})`
+          : (isOnlineJoin ? 'JOIN ROOM' : 'CREATE ONLINE ROOM');
+      } else {
+        btnStartLabel.textContent = 'START GAME';
+      }
+
+      const soundBtn = el('btn-sound');
+      const soundGameBtn = el('btn-sound-game');
+      const hapticsBtn = el('btn-haptics');
+      const themeBtn = el('btn-theme');
+      const themeGameBtn = el('btn-theme-game');
+      const darkActive = isEffectiveDark(settings.themeMode);
+
+      [soundBtn, soundGameBtn].forEach((btn) => {
+        btn.classList.toggle('icon-btn--muted', !settings.soundEnabled);
+        btn.title = settings.soundEnabled ? 'Sound On' : 'Sound Off';
+        btn.setAttribute('aria-pressed', String(settings.soundEnabled));
+      });
+      hapticsBtn.classList.toggle('icon-btn--muted', !settings.hapticsEnabled);
+      hapticsBtn.title = settings.hapticsEnabled ? 'Haptics On' : 'Haptics Off';
+      hapticsBtn.setAttribute('aria-pressed', String(settings.hapticsEnabled));
+
+      [themeBtn, themeGameBtn].forEach((btn) => {
+        btn.title = darkActive ? 'Switch to Light Mode' : 'Switch to Dark Mode';
+        btn.setAttribute('aria-label', btn.title);
+        btn.setAttribute('aria-pressed', String(darkActive));
+      });
+      el('theme-icon-sun').hidden = !darkActive;
+      el('theme-icon-moon').hidden = darkActive;
+      el('theme-game-icon-sun').hidden = !darkActive;
+      el('theme-game-icon-moon').hidden = darkActive;
+
+      el('sound-icon-on').hidden = !settings.soundEnabled;
+      el('sound-icon-off').hidden = settings.soundEnabled;
+      el('sound-game-icon-on').hidden = !settings.soundEnabled;
+      el('sound-game-icon-off').hidden = settings.soundEnabled;
+
+      if (settings.mode === 'SOLO' && settings.bestFoundSolo > 0) {
+        bestBanner.hidden = false;
+        bestFoundText.textContent = `Best Found: ${settings.bestFoundSolo}`;
+        const avgPart = settings.bestAvgFindMsSolo > 0
+          ? ` · Avg ${Engine.formatSeconds(settings.bestAvgFindMsSolo)}`
+          : '';
+        bestMetaText.textContent = `Streak ${settings.bestStreakSolo}${avgPart}`;
+      } else {
+        bestBanner.hidden = true;
+      }
+
+      if (online.connected && !overlayOnlineLobby.hidden) {
+        lobbyConfigSummary.textContent = formatSettingsSummary();
+      }
+    }
+
+    function renderOnlineLobby() {
+      const host = isOnlineHost();
+      const cap = online.maxPlayers || 4;
+      const joinedCount = online.players.length;
+      const allReady = online.players.every((p) => p.id === online.hostId || p.ready);
+      const readyCount = online.players.filter((p) => p.id === online.hostId || p.ready).length;
+      const me = online.players.find((p) => p.id === online.myPlayerId);
+
+      lobbyTitle.textContent = `ROOM ${online.roomCode || '—'}`;
+      lobbyConfigSummary.textContent = host
+        ? `Match settings: ${formatSettingsSummary()}`
+        : 'Waiting in room — host will start once everyone joins and is ready.';
+      lobbyPlayersLabel.textContent = `Players Joined (${joinedCount} / ${cap})`;
+
+      lobbySizeWrap.hidden = !host;
+      document.querySelectorAll('[data-room-size]').forEach((btn) => {
+        const size = Number(btn.dataset.roomSize);
+        btn.classList.toggle('chip--active', size === cap);
+        btn.disabled = size < joinedCount;
+      });
+
+      lobbyPlayersList.innerHTML = '';
+      for (let i = 0; i < cap; i++) {
+        const p = online.players[i];
+        const row = document.createElement('div');
+        if (!p) {
+          row.className = 'lobby-player-row lobby-player-row--empty';
+          row.textContent = `Slot ${i + 1} — Waiting for player to join…`;
+          lobbyPlayersList.appendChild(row);
+          continue;
+        }
+
+        row.className = 'lobby-player-row';
+        const left = document.createElement('div');
+        left.className = 'lobby-player-left';
+
+        const dot = document.createElement('span');
+        dot.className = 'player-dot';
+        dot.style.setProperty('--slot-color', `var(--slot-${p.slot % 4})`);
+
+        const nameEl = document.createElement('span');
+        nameEl.className = 'lobby-player-name';
+        nameEl.textContent = p.name;
+
+        left.appendChild(dot);
+        left.appendChild(nameEl);
+
+        const badges = document.createElement('div');
+        badges.className = 'lobby-badges';
+        if (p.id === online.myPlayerId) {
+          const youTag = document.createElement('span');
+          youTag.className = 'mini-tag';
+          youTag.textContent = 'You';
+          badges.appendChild(youTag);
+        }
+        if (p.id === online.hostId) {
+          const hostTag = document.createElement('span');
+          hostTag.className = 'mini-tag mini-tag--host';
+          hostTag.textContent = 'Host';
+          badges.appendChild(hostTag);
+        }
+        const statusTag = document.createElement('span');
+        const isPlayerReady = p.id === online.hostId || p.ready;
+        statusTag.className = `mini-tag ${isPlayerReady ? 'mini-tag--ready' : 'mini-tag--waiting'}`;
+        statusTag.textContent = isPlayerReady ? 'Ready' : 'Waiting';
+        badges.appendChild(statusTag);
+
+        row.appendChild(left);
+        row.appendChild(badges);
+        lobbyPlayersList.appendChild(row);
+      }
+
+      const canStart = joinedCount >= 2 && allReady;
+      lobbyStatusBanner.classList.toggle('lobby-status--ready', canStart);
+      if (joinedCount < 2) {
+        lobbyStatusBanner.textContent = `Waiting for players to join (${joinedCount}/${cap})…`;
+      } else if (!allReady) {
+        lobbyStatusBanner.textContent = `Waiting for everyone to mark Ready (${readyCount}/${joinedCount})…`;
+      } else if (joinedCount < cap) {
+        lobbyStatusBanner.textContent = `${joinedCount} players ready — wait for more or start now!`;
+      } else {
+        lobbyStatusBanner.textContent = `All ${joinedCount} players joined & ready!`;
+      }
+
+      lobbyBtnReady.hidden = host;
+      if (me && !host) {
+        lobbyBtnReady.textContent = me.ready ? 'Cancel Ready' : "I'm Ready";
+        lobbyBtnReady.classList.toggle('btn--primary', !me.ready);
+        lobbyBtnReady.classList.toggle('btn--outline', me.ready);
+      }
+
+      lobbyBtnStart.hidden = !host;
+      lobbyBtnStart.disabled = !canStart;
+      lobbyBtnStart.textContent = joinedCount < 2
+        ? 'Waiting for Players…'
+        : (!allReady ? 'Waiting for Ready…' : `Start Match (${joinedCount} Players)`);
+      lobbyBtnSettings.hidden = !host;
+    }
+
+    function joinOrOpenOnlineLobby() {
+      Audio.unlock();
+      settings.player1Name = currentDisplayName();
+      Storage.saveSettings(settings);
+
+      if (online.connected) {
+        online.lobbyMinimized = false;
+        renderOnlineLobby();
+        overlayOnlineLobby.hidden = false;
+        syncHomeUI();
+        return;
+      }
+
+      if (onlineAction === 'CREATE') {
+        const code = Online.randomRoomCode();
+        online.pendingCreateSize = createRoomSize;
+        onlineClient.connect(code, settings.player1Name, 'create');
+        return;
+      }
+
+      const code = Online.normalizeRoomCode(roomCodeInput.value);
+      if (!code) {
+        showToast('Enter a valid room code (3–24 letters, numbers, - or _).');
+        roomCodeInput.focus();
+        return;
+      }
+      online.pendingCreateSize = 0;
+      onlineClient.connect(code, settings.player1Name, 'join');
+    }
+
+    function leaveOnlineRoom() {
+      cancelTimers();
+      online.intentionalLeave = true;
+      onlineClient.disconnect();
+      resetOnlineState();
+      game.phase = 'READY';
+      overlayOnlineLobby.hidden = true;
+      syncHomeUI();
+      if (activeScreen !== 'HOME') {
+        showScreen('HOME');
+      }
+    }
+
+    function startOnlineMatch(seedOverride) {
+      if (!isOnlineHost()) return;
+      const seed = seedOverride !== undefined
+        ? seedOverride
+        : BoardGenerator.normalizeSeed(seedInput.value.trim());
+
+      onlineClient.send({
+        type: 'StartMatch',
+        maxNumber: settings.maxNumber,
+        roundDurationMs: settings.timerSeconds * 1000,
+        layout: settings.layout,
+        ruleMode: settings.ruleMode,
+        boardSeed: seed
+      });
+    }
+
+    function cancelTimers() {
+      if (rafTimerId !== null) {
+        root.cancelAnimationFrame(rafTimerId);
+        rafTimerId = null;
+      }
+      if (transitionTimeoutId !== null) {
+        root.clearTimeout(transitionTimeoutId);
+        transitionTimeoutId = null;
+      }
+    }
+
+    function updateTimerVisual() {
+      const duration = game.config ? game.config.roundDurationMs : 15000;
+      const frac = duration > 0 ? Math.max(0, Math.min(1, game.remainingMs / duration)) : 0;
+      timerFill.style.transform = `scaleX(${frac})`;
+
+      timerFill.classList.toggle('timer-fill--warn', frac <= 0.5 && frac > 0.25);
+      timerFill.classList.toggle('timer-fill--danger', frac <= 0.25);
+      timerText.classList.toggle('timer-text--warn', frac <= 0.5 && frac > 0.25);
+      timerText.classList.toggle('timer-text--danger', frac <= 0.25);
+      timerText.textContent = Engine.formatSeconds(game.remainingMs);
+    }
+
+    function updateTargetVisual(pop) {
+      const isMissed = game.phase === 'TIMEOUT_REVEAL';
+      targetLabel.textContent = isMissed ? 'MISSED' : 'FIND';
+      targetLabel.classList.toggle('target-box__label--missed', isMissed);
+      targetPill.classList.toggle('target-pill--missed', isMissed);
+      targetPill.textContent = game.targetNumber !== null ? String(game.targetNumber) : '—';
+      if (pop) {
+        targetPill.classList.remove('target-pill--pop');
+        void targetPill.offsetWidth;
+        targetPill.classList.add('target-pill--pop');
+      }
+    }
+
+    function updateScoresVisual() {
+      hudScores.innerHTML = '';
+      if (!game.config) return;
+      if (game.config.mode === 'ONLINE') {
+        const wrap = document.createElement('div');
+        wrap.className = 'mp-scores';
+        const sorted = online.players.slice().sort((a, b) => {
+          if (b.foundCount !== a.foundCount) return b.foundCount - a.foundCount;
+          return a.slot - b.slot;
+        });
+        sorted.forEach((p) => {
+          const chip = document.createElement('span');
+          const isYou = p.id === online.myPlayerId;
+          chip.className = `player-chip player-chip--online ${isYou ? 'player-chip--you' : ''}`;
+          chip.style.setProperty('--slot-color', `var(--slot-${p.slot % 4})`);
+          chip.style.setProperty('--slot-soft', `var(--slot-${p.slot % 4}-soft)`);
+          chip.textContent = `${p.name}: ${p.foundCount}`;
+          wrap.appendChild(chip);
+        });
+        hudScores.appendChild(wrap);
+
+        const meta = document.createElement('div');
+        meta.className = 'solo-meta tnum';
+        meta.textContent = `${game.completedCount}/${game.nodes.length} played`;
+        hudScores.appendChild(meta);
+      } else if (game.config.mode === 'PASS_AND_PLAY') {
+        const wrap = document.createElement('div');
+        wrap.className = 'mp-scores';
+
+        const c1 = document.createElement('span');
+        c1.className = `player-chip player-chip--p1 ${game.activePlayer === 'P1' ? 'player-chip--active' : ''}`;
+        c1.textContent = `${game.p1.name}: ${game.p1.foundCount}`;
+
+        const c2 = document.createElement('span');
+        c2.className = `player-chip player-chip--p2 ${game.activePlayer === 'P2' ? 'player-chip--active' : ''}`;
+        c2.textContent = `${game.p2.name}: ${game.p2.foundCount}`;
+
+        wrap.appendChild(c1);
+        wrap.appendChild(c2);
+        hudScores.appendChild(wrap);
+
+        const meta = document.createElement('div');
+        meta.className = 'solo-meta tnum';
+        meta.textContent = `${game.completedCount}/${game.nodes.length} played`;
+        hudScores.appendChild(meta);
+      } else {
+        const main = document.createElement('div');
+        main.className = 'solo-score tnum';
+        main.textContent = `${game.p1.foundCount}/${game.nodes.length}`;
+        const meta = document.createElement('div');
+        meta.className = 'solo-meta tnum';
+        meta.textContent = `${game.p1.name} · Streak ${game.p1.streak} · Miss ${game.p1.missedCount}`;
+        hudScores.appendChild(main);
+        hudScores.appendChild(meta);
+      }
+    }
+
+    function syncBoardVisual(extraCanvasState) {
+      if (!game.config) return;
+      if (game.config.layout === 'SHUFFLED_GRID') {
+        gridRenderer.syncStatuses(game.nodes, game.config.mode);
+      } else {
+        canvasRenderer.setState(
+          Object.assign(
+            {
+              nodes: game.nodes,
+              layout: game.config.layout,
+              mode: game.config.mode,
+              timeoutReveal: game.phase === 'TIMEOUT_REVEAL'
+            },
+            extraCanvasState || {}
+          )
+        );
+      }
+    }
+
+    function startRoundTimer(durationMs) {
+      if (rafTimerId !== null) root.cancelAnimationFrame(rafTimerId);
+      game.remainingMs = durationMs;
+      game.deadlineMs = performance.now() + durationMs;
+      updateTimerVisual();
+
+      function tick() {
+        if (game.phase !== 'PLAYING') {
+          rafTimerId = null;
+          return;
+        }
+        const remaining = Math.max(0, game.deadlineMs - performance.now());
+        game.remainingMs = remaining;
+        updateTimerVisual();
+
+        const wholeSec = Math.ceil(remaining / 1000);
+        if (remaining > 0 && remaining <= 3000 && wholeSec !== game.lastTickSec) {
+          game.lastTickSec = wholeSec;
+          Audio.playTick();
+        }
+
+        if (remaining <= 0) {
+          rafTimerId = null;
+          // Online rounds are timed authoritatively by the server.
+          if (!game.config || game.config.mode !== 'ONLINE') {
+            handleTimeout();
+          }
+          return;
+        }
+        rafTimerId = root.requestAnimationFrame(tick);
+      }
+
+      rafTimerId = root.requestAnimationFrame(tick);
+    }
+
+    function showTurnHandoff() {
+      game.phase = 'TURN_HANDOFF';
+      const isP1 = game.activePlayer === 'P1';
+      handoffCard.classList.toggle('modal-card--p1', isP1);
+      handoffCard.classList.toggle('modal-card--p2', !isP1);
+      handoffKicker.classList.toggle('modal-kicker--p2', !isP1);
+      handoffTitle.textContent = `${isP1 ? game.p1.name : game.p2.name}'s Turn`;
+      overlayHandoff.hidden = false;
+      updateScoresVisual();
+      updateTargetVisual(false);
+    }
+
+    function confirmTurnHandoff() {
+      if (game.phase !== 'TURN_HANDOFF') return;
+      Audio.unlock();
+      overlayHandoff.hidden = true;
+      game.phase = 'PLAYING';
+      game.lastTickSec = -1;
+      updateTargetVisual(true);
+      startRoundTimer(game.config.roundDurationMs);
+    }
+
+    function prepareBoardUI(config) {
+      showScreen('GAME');
+      const isGrid = config.layout === 'SHUFFLED_GRID';
+      canvasWrap.hidden = isGrid;
+      gridBoard.hidden = !isGrid;
+      btnZoomReset.hidden = true;
+      btnPause.hidden = config.mode === 'ONLINE';
+      zoomHint.classList.toggle('zoom-hint--hidden', isGrid);
+
+      if (!isGrid) {
+        canvasRenderer.resetZoom();
+        canvasRenderer.resize();
+      }
+
+      const isLandscape = gridBoard.clientWidth > gridBoard.clientHeight || root.innerWidth > root.innerHeight;
+      return {
+        isGrid,
+        nodes: BoardGenerator.buildBoard(config, lastAspectRatio, isLandscape)
+      };
+    }
+
+    function renderPreparedBoard(isGrid, config) {
+      if (isGrid) {
+        gridRenderer.render(game.nodes, config.mode);
+      } else {
+        canvasRenderer.setState({
+          nodes: game.nodes,
+          layout: config.layout,
+          mode: config.mode,
+          wrongFlash: null,
+          correctBurst: null,
+          timeoutReveal: game.phase === 'TIMEOUT_REVEAL'
+        });
+        canvasRenderer.resize();
+      }
+    }
+
+    function startMatch(customConfig) {
+      Audio.unlock();
+      cancelTimers();
+      overlayHandoff.hidden = true;
+      overlayPause.hidden = true;
+      overlayOnlineLobby.hidden = true;
+
+      const seedRaw = seedInput.value.trim();
+      const boardSeed = customConfig
+        ? customConfig.boardSeed
+        : BoardGenerator.normalizeSeed(seedRaw);
+
+      const p1Name = p1Input.value.trim() || 'Player 1';
+      const p2Name = p2Input.value.trim() || 'Player 2';
+      const config = customConfig || {
+        maxNumber: settings.maxNumber,
+        roundDurationMs: settings.timerSeconds * 1000,
+        layout: settings.layout,
+        mode: settings.mode,
+        ruleMode: settings.ruleMode,
+        player1Name: p1Name,
+        player2Name: p2Name,
+        boardSeed
+      };
+
+      settings.player1Name = config.player1Name;
+      settings.player2Name = config.player2Name;
+      Storage.saveSettings(settings);
+
+      const { isGrid, nodes } = prepareBoardUI(config);
+      const targetQueue = BoardGenerator.buildTargetQueue(config.maxNumber, config.boardSeed);
+      const firstTarget = targetQueue.shift() || null;
+
+      game = {
+        config,
+        phase: firstTarget !== null ? 'PLAYING' : 'COMPLETED',
+        pausedByUser: false,
+        nodes,
+        targetQueue,
+        targetNumber: firstTarget,
+        activePlayer: 'P1',
+        p1: Engine.createEmptyStats(config.player1Name),
+        p2: Engine.createEmptyStats(config.player2Name),
+        findRecords: [],
+        completedCount: 0,
+        remainingMs: config.roundDurationMs,
+        deadlineMs: 0,
+        lastTickSec: -1
+      };
+
+      renderPreparedBoard(isGrid, config);
+      updateScoresVisual();
+      updateTargetVisual(true);
+      updateTimerVisual();
+
+      if (firstTarget !== null) {
+        startRoundTimer(config.roundDurationMs);
+      } else {
+        finishMatch();
+      }
+    }
+
+    function syncOnlineBoardFromSnapshot(msg) {
+      cancelTimers();
+      overlayHandoff.hidden = true;
+      overlayPause.hidden = true;
+      overlayOnlineLobby.hidden = true;
+      online.lockoutUntil = 0;
+
+      const cfg = Object.assign({ mode: 'ONLINE' }, msg.config);
+      const { isGrid, nodes } = prepareBoardUI(cfg);
+      const nodeByVal = new Map(nodes.map((n) => [n.value, n]));
+      const records = [];
+
+      (msg.claims || []).forEach((claim) => {
+        const node = nodeByVal.get(claim.value);
+        if (!node) return;
+        if (claim.status === 'FOUND') {
+          node.status = 'FOUND_ONLINE';
+          node.ownerSlot = claim.slot || 0;
+          records.push({
+            number: claim.value,
+            durationMs: claim.durationMs,
+            playerName: claim.playerName || 'Player',
+            slot: claim.slot || 0
+          });
+        } else {
+          node.status = 'MISSED_REVEALED';
+        }
+      });
+
+      game = {
+        config: cfg,
+        phase: msg.phase === 'TIMEOUT_REVEAL' ? 'TIMEOUT_REVEAL' : 'PLAYING',
+        pausedByUser: false,
+        nodes,
+        targetQueue: [],
+        targetNumber: msg.currentTarget !== undefined ? msg.currentTarget : null,
+        activePlayer: 'P1',
+        p1: Engine.createEmptyStats(currentDisplayName()),
+        p2: Engine.createEmptyStats('Player 2'),
+        findRecords: records,
+        completedCount: msg.completedCount || 0,
+        remainingMs: msg.remainingMs !== undefined ? msg.remainingMs : cfg.roundDurationMs,
+        deadlineMs: 0,
+        lastTickSec: -1
+      };
+
+      renderPreparedBoard(isGrid, cfg);
+      updateScoresVisual();
+      updateTargetVisual(true);
+      updateTimerVisual();
+
+      if (game.phase === 'PLAYING' && game.targetNumber !== null) {
+        startRoundTimer(game.remainingMs);
+      }
+    }
+
+    function handleOnlineMessage(msg) {
+      if (!msg || !msg.type) return;
+
+      if (msg.type === 'Welcome') {
+        online.connected = true;
+        online.lobbyMinimized = false;
+        online.myPlayerId = msg.playerId;
+        online.mySlot = msg.slot;
+        online.roomCode = msg.roomCode;
+        syncHomeUI();
+        return;
+      }
+
+      if (msg.type === 'ErrorMessage') {
+        showToast(msg.message || 'Room action failed.');
+        return;
+      }
+
+      if (msg.type === 'PlayersUpdated') {
+        online.hostId = msg.hostId;
+        if (msg.maxPlayers) online.maxPlayers = msg.maxPlayers;
+        online.players = msg.players || [];
+        if (online.phase === 'LOBBY') {
+          renderOnlineLobby();
+        } else if (activeScreen === 'GAME' && game.config && game.config.mode === 'ONLINE') {
+          updateScoresVisual();
+        } else if (activeScreen === 'RESULTS' && game.config && game.config.mode === 'ONLINE') {
+          renderResults();
+        }
+        return;
+      }
+
+      if (msg.type === 'RoomSnapshot') {
+        online.hostId = msg.hostId;
+        if (msg.maxPlayers) online.maxPlayers = msg.maxPlayers;
+        online.phase = msg.phase;
+        online.players = msg.players || [];
+
+        if (online.pendingCreateSize && isOnlineHost() && online.pendingCreateSize !== online.maxPlayers) {
+          const requestedSize = online.pendingCreateSize;
+          online.pendingCreateSize = 0;
+          onlineClient.send({ type: 'SetMaxPlayers', maxPlayers: requestedSize });
+        } else {
+          online.pendingCreateSize = 0;
+        }
+
+        if (msg.phase === 'LOBBY') {
+          cancelTimers();
+          overlayPause.hidden = true;
+          overlayHandoff.hidden = true;
+          if (activeScreen !== 'HOME') showScreen('HOME');
+          renderOnlineLobby();
+          if (!online.lobbyMinimized) {
+            overlayOnlineLobby.hidden = false;
+          }
+          syncHomeUI();
+          return;
+        }
+
+        if (msg.phase === 'PLAYING' || msg.phase === 'TIMEOUT_REVEAL') {
+          online.lobbyMinimized = false;
+          syncOnlineBoardFromSnapshot(msg);
+          return;
+        }
+
+        if (msg.phase === 'FINISHED') {
+          online.lobbyMinimized = false;
+          overlayOnlineLobby.hidden = true;
+          if (!game.config || game.config.mode !== 'ONLINE') {
+            const cfg = Object.assign({ mode: 'ONLINE' }, msg.config || {
+              maxNumber: settings.maxNumber,
+              roundDurationMs: settings.timerSeconds * 1000,
+              layout: settings.layout,
+              ruleMode: settings.ruleMode,
+              boardSeed: 1
+            });
+            game.config = cfg;
+            game.nodes = Array.from({ length: cfg.maxNumber }, (_, i) => ({ value: i + 1, status: 'IDLE' }));
+          }
+          finishOnlineMatch(msg.players || [], msg.slowest || []);
+        }
+        return;
+      }
+
+      if (msg.type === 'NumberClaimed') {
+        if (!game.config || game.config.mode !== 'ONLINE') return;
+        if (rafTimerId !== null) {
+          root.cancelAnimationFrame(rafTimerId);
+          rafTimerId = null;
+        }
+        const node = game.nodes.find((n) => n.value === msg.value);
+        if (node) {
+          node.status = 'FOUND_ONLINE';
+          node.ownerSlot = msg.slot || 0;
+        }
+        online.players = msg.players || [];
+        game.completedCount = msg.completedCount || game.completedCount + 1;
+        game.findRecords.push({
+          number: msg.value,
+          durationMs: msg.elapsedMs,
+          playerName: msg.playerName,
+          slot: msg.slot || 0
+        });
+
+        const winner = online.players.find((p) => p.id === msg.playerId);
+        Audio.playCorrect(winner ? winner.streak : 1);
+        syncBoardVisual({
+          wrongFlash: null,
+          correctBurst: { value: msg.value, startTime: performance.now(), slot: msg.slot || 0 }
+        });
+        updateScoresVisual();
+
+        if (msg.finished) {
+          finishOnlineMatch(online.players, msg.slowest || []);
+        } else {
+          game.targetNumber = msg.nextTarget;
+          game.remainingMs = msg.roundDurationMs;
+          game.lastTickSec = -1;
+          game.phase = 'PLAYING';
+          updateTargetVisual(true);
+          startRoundTimer(msg.roundDurationMs);
+        }
+        return;
+      }
+
+      if (msg.type === 'WrongTap') {
+        if (!game.config || game.config.mode !== 'ONLINE') return;
+        online.players = msg.players || [];
+        updateScoresVisual();
+        if (msg.playerId === online.myPlayerId) {
+          Audio.playWrong();
+          if (game.config.layout === 'SHUFFLED_GRID') {
+            gridRenderer.flashWrong(msg.value);
+          } else {
+            syncBoardVisual({ wrongFlash: { value: msg.value, startTime: performance.now() } });
+          }
+          if (msg.penaltyMs > 0) {
+            online.lockoutUntil = performance.now() + msg.penaltyMs;
+            penaltyBadge.textContent = `-${Math.round(msg.penaltyMs / 1000)}s lock`;
+            penaltyBadge.classList.remove('penalty-badge--show');
+            void penaltyBadge.offsetWidth;
+            penaltyBadge.classList.add('penalty-badge--show');
+          }
+        }
+        return;
+      }
+
+      if (msg.type === 'RoundTimedOut') {
+        if (!game.config || game.config.mode !== 'ONLINE') return;
+        if (rafTimerId !== null) {
+          root.cancelAnimationFrame(rafTimerId);
+          rafTimerId = null;
+        }
+        const node = game.nodes.find((n) => n.value === msg.missedValue);
+        if (node) node.status = 'MISSED_REVEALED';
+        online.players = msg.players || [];
+        game.completedCount = msg.completedCount || game.completedCount + 1;
+        game.phase = 'TIMEOUT_REVEAL';
+        Audio.playTimeout();
+        updateScoresVisual();
+        updateTargetVisual(false);
+        syncBoardVisual({ timeoutReveal: true, wrongFlash: null });
+        return;
+      }
+
+      if (msg.type === 'NextRound') {
+        if (!game.config || game.config.mode !== 'ONLINE') return;
+        game.targetNumber = msg.currentTarget;
+        game.remainingMs = msg.roundDurationMs;
+        game.lastTickSec = -1;
+        game.phase = 'PLAYING';
+        syncBoardVisual({ timeoutReveal: false });
+        updateTargetVisual(true);
+        startRoundTimer(msg.roundDurationMs);
+        return;
+      }
+
+      if (msg.type === 'MatchFinished') {
+        if (!game.config || game.config.mode !== 'ONLINE') return;
+        finishOnlineMatch(msg.players || [], msg.slowest || []);
+      }
+    }
+
+    function handleNodeTap(value) {
+      if (game.phase !== 'PLAYING' || game.targetNumber === null) return;
+      const node = game.nodes.find((n) => n.value === value);
+      if (!node || node.status !== 'IDLE') return;
+
+      Audio.unlock();
+
+      if (game.config && game.config.mode === 'ONLINE') {
+        if (performance.now() < online.lockoutUntil) {
+          showToast('Tap cooldown active…');
+          return;
+        }
+        onlineClient.send({ type: 'ClaimNumber', value });
+        return;
+      }
+
+      const player = game.activePlayer;
+      const stats = player === 'P1' ? game.p1 : game.p2;
+
+      if (value === game.targetNumber) {
+        if (rafTimerId !== null) {
+          root.cancelAnimationFrame(rafTimerId);
+          rafTimerId = null;
+        }
+        const elapsed = Math.max(0, Math.round(game.config.roundDurationMs - game.remainingMs));
+        node.status = player === 'P1' ? 'FOUND_P1' : 'FOUND_P2';
+        stats.foundCount += 1;
+        stats.streak += 1;
+        if (stats.streak > stats.bestStreak) stats.bestStreak = stats.streak;
+        stats.findDurationsMs.push(elapsed);
+        game.findRecords.push({ number: value, durationMs: elapsed, player });
+        game.completedCount += 1;
+
+        Audio.playCorrect(stats.streak);
+        syncBoardVisual({
+          wrongFlash: null,
+          correctBurst: { value, startTime: performance.now(), player }
+        });
+        updateScoresVisual();
+
+        const nextTarget = game.targetQueue.shift();
+        if (nextTarget === undefined) {
+          finishMatch();
+          return;
+        }
+
+        game.targetNumber = nextTarget;
+        game.remainingMs = game.config.roundDurationMs;
+        game.lastTickSec = -1;
+
+        if (game.config.mode === 'PASS_AND_PLAY') {
+          game.phase = 'TURN_TRANSITION';
+          transitionTimeoutId = root.setTimeout(() => {
+            game.activePlayer = game.activePlayer === 'P1' ? 'P2' : 'P1';
+            showTurnHandoff();
+          }, HANDOFF_BEAT_MS);
+        } else {
+          updateTargetVisual(true);
+          startRoundTimer(game.config.roundDurationMs);
+        }
+      } else {
+        stats.streak = 0;
+        stats.wrongTapCount += 1;
+        Audio.playWrong();
+        updateScoresVisual();
+
+        if (game.config.layout === 'SHUFFLED_GRID') {
+          gridRenderer.flashWrong(value);
+        } else {
+          syncBoardVisual({ wrongFlash: { value, startTime: performance.now() } });
+        }
+
+        if (game.config.ruleMode === 'ARCADE') {
+          penaltyBadge.textContent = '-2s';
+          penaltyBadge.classList.remove('penalty-badge--show');
+          void penaltyBadge.offsetWidth;
+          penaltyBadge.classList.add('penalty-badge--show');
+          const adjusted = Math.max(0, game.remainingMs - 2000);
+          game.remainingMs = adjusted;
+          updateTimerVisual();
+          if (adjusted <= 0) {
+            if (rafTimerId !== null) {
+              root.cancelAnimationFrame(rafTimerId);
+              rafTimerId = null;
+            }
+            handleTimeout();
+          } else {
+            startRoundTimer(adjusted);
+          }
+        }
+      }
+    }
+
+    function handleTimeout() {
+      if (game.targetNumber === null) return;
+      const missedVal = game.targetNumber;
+      const node = game.nodes.find((n) => n.value === missedVal);
+      if (node) node.status = 'MISSED_REVEALED';
+
+      const stats = game.activePlayer === 'P1' ? game.p1 : game.p2;
+      stats.missedCount += 1;
+      stats.streak = 0;
+      game.completedCount += 1;
+      game.phase = 'TIMEOUT_REVEAL';
+
+      Audio.playTimeout();
+      updateScoresVisual();
+      updateTargetVisual(false);
+      syncBoardVisual({ timeoutReveal: true, wrongFlash: null });
+
+      transitionTimeoutId = root.setTimeout(() => {
+        const nextTarget = game.targetQueue.shift();
+        if (nextTarget === undefined) {
+          finishMatch();
+          return;
+        }
+        game.targetNumber = nextTarget;
+        game.remainingMs = game.config.roundDurationMs;
+        game.lastTickSec = -1;
+        syncBoardVisual({ timeoutReveal: false });
+
+        if (game.config.mode === 'PASS_AND_PLAY') {
+          game.activePlayer = game.activePlayer === 'P1' ? 'P2' : 'P1';
+          showTurnHandoff();
+        } else {
+          game.phase = 'PLAYING';
+          updateTargetVisual(true);
+          startRoundTimer(game.config.roundDurationMs);
+        }
+      }, TIMEOUT_REVEAL_MS);
+    }
+
+    function finishMatch() {
+      cancelTimers();
+      game.phase = 'COMPLETED';
+      game.targetNumber = null;
+      game.remainingMs = 0;
+      syncBoardVisual({ timeoutReveal: false });
+      Audio.playVictory();
+
+      if (game.config.mode === 'SOLO') {
+        settings = Storage.recordSoloResult(
+          settings,
+          game.p1.foundCount,
+          game.p1.bestStreak,
+          Engine.averageMs(game.p1)
+        );
+        syncHomeUI();
+      }
+
+      renderResults();
+      showScreen('RESULTS');
+      if (game.p1.foundCount + game.p2.foundCount > 0) {
+        stopConfetti = NJ.launchConfetti(confettiCanvas);
+      }
+    }
+
+    function finishOnlineMatch(players, slowestClaims) {
+      cancelTimers();
+      online.players = players;
+      online.phase = 'FINISHED';
+      game.phase = 'COMPLETED';
+      game.targetNumber = null;
+      game.remainingMs = 0;
+      if (slowestClaims && slowestClaims.length) {
+        game.findRecords = slowestClaims.map((c) => ({
+          number: c.value,
+          durationMs: c.durationMs,
+          playerName: c.playerName || 'Player',
+          slot: c.slot || 0
+        }));
+      }
+      syncBoardVisual({ timeoutReveal: false });
+      Audio.playVictory();
+
+      renderResults();
+      showScreen('RESULTS');
+      if (players.some((p) => p.foundCount > 0)) {
+        stopConfetti = NJ.launchConfetti(confettiCanvas);
+      }
+    }
+
+    function buildStatCard(title, stats, variantClass, slot) {
+      const card = document.createElement('div');
+      card.className = `card stats-card ${variantClass || ''}`;
+      if (slot !== undefined) {
+        card.style.setProperty('--slot-color', `var(--slot-${slot % 4})`);
+      }
+      const heading = document.createElement('div');
+      heading.className = 'stats-card__title';
+      heading.textContent = title;
+      card.appendChild(heading);
+
+      const avg = stats.avgMs !== undefined ? stats.avgMs : Engine.averageMs(stats);
+      const fast = stats.fastestMs !== undefined ? stats.fastestMs : Engine.fastestMs(stats);
+      const rows = [
+        ['Found', String(stats.foundCount)],
+        ['Best Streak', String(stats.bestStreak)],
+        ['Avg Time', avg > 0 ? Engine.formatSeconds(avg) : '—'],
+        ['Fastest', fast > 0 ? Engine.formatSeconds(fast) : '—'],
+        ['Mis-taps', String(stats.wrongTapCount)]
+      ];
+      if (stats.missedCount !== undefined) {
+        rows.splice(1, 0, ['Missed', String(stats.missedCount)]);
+      }
+      rows.forEach(([label, val]) => {
+        const row = document.createElement('div');
+        row.className = 'stat-row';
+        const lEl = document.createElement('span');
+        lEl.textContent = label;
+        const vEl = document.createElement('strong');
+        vEl.className = 'tnum';
+        vEl.textContent = val;
+        row.appendChild(lEl);
+        row.appendChild(vEl);
+        card.appendChild(row);
+      });
+      return card;
+    }
+
+    function renderResults() {
+      const titleEl = el('results-title');
+      const subEl = el('results-subtitle');
+      const tieEl = el('results-tiebreak');
+      const statsGrid = el('results-stats-grid');
+      const slowestCard = el('slowest-card');
+      const slowestList = el('slowest-list');
+      const isOnline = game.config && game.config.mode === 'ONLINE';
+
+      statsGrid.innerHTML = '';
+      tieEl.hidden = true;
+
+      if (isOnline) {
+        const host = isOnlineHost();
+        const outcome = Engine.resolveOnlineOutcome(online.players);
+        btnPlayNew.hidden = !host;
+        btnRematch.hidden = !host;
+        btnResultsLobby.hidden = !host;
+        resultsWaitingNote.hidden = host;
+        el('btn-copy-result-link').textContent = 'Share Room';
+        el('btn-home-results').textContent = 'Leave Room';
+
+        statsGrid.className = outcome.ranked.length > 1 ? 'stats-grid stats-grid--two' : 'stats-grid';
+        if (outcome.type === 'WINNER') {
+          titleEl.textContent = `${outcome.winner.name} Wins!`;
+          if (outcome.tieBreak) {
+            tieEl.textContent = 'Tie broken by fastest average find time';
+            tieEl.hidden = false;
+          }
+        } else {
+          titleEl.textContent = "It's a Draw!";
+        }
+        subEl.textContent = outcome.ranked
+          .map((p, idx) => `#${idx + 1} ${p.name} (${p.foundCount})`)
+          .join(' · ');
+
+        outcome.ranked.forEach((p) => {
+          const suffix = p.id === online.myPlayerId ? ' (You)' : '';
+          statsGrid.appendChild(buildStatCard(`${p.name}${suffix}`, p, 'stats-card--online', p.slot));
+        });
+      } else {
+        btnPlayNew.hidden = false;
+        btnRematch.hidden = false;
+        btnResultsLobby.hidden = true;
+        resultsWaitingNote.hidden = true;
+        el('btn-copy-result-link').textContent = 'Share Seed';
+        el('btn-home-results').textContent = 'Home';
+
+        const outcome = Engine.resolveOutcome(game.config.mode, game.p1, game.p2);
+        if (outcome.type === 'SOLO') {
+          titleEl.textContent = 'Round Complete!';
+          subEl.textContent = `${game.p1.name}: ${game.p1.foundCount} of ${game.nodes.length} found`;
+          statsGrid.className = 'stats-grid';
+          statsGrid.appendChild(buildStatCard(`${game.p1.name} — PERFORMANCE`, game.p1));
+        } else {
+          statsGrid.className = 'stats-grid stats-grid--two';
+          if (outcome.type === 'WINNER') {
+            titleEl.textContent = `${outcome.name} Wins!`;
+            subEl.textContent = `${game.p1.foundCount} – ${game.p2.foundCount}`;
+            if (outcome.tieBreak) {
+              tieEl.textContent = 'Tie broken by fastest average find time';
+              tieEl.hidden = false;
+            }
+          } else {
+            titleEl.textContent = "It's a Draw!";
+            subEl.textContent = `${game.p1.foundCount} – ${game.p2.foundCount}`;
+          }
+          statsGrid.appendChild(buildStatCard(game.p1.name, game.p1));
+          statsGrid.appendChild(buildStatCard(game.p2.name, game.p2, 'stats-card--p2'));
+        }
+      }
+
+      const slowest = Engine.getSlowestFive(game.findRecords);
+      slowestList.innerHTML = '';
+      if (slowest.length > 0) {
+        slowestCard.hidden = false;
+        slowest.forEach((rec) => {
+          const item = document.createElement('div');
+          item.className = 'slowest-item';
+          const left = document.createElement('div');
+          left.className = 'slowest-item__left';
+          const badge = document.createElement('span');
+          if (rec.slot !== undefined) {
+            badge.className = 'num-badge num-badge--online';
+            badge.style.setProperty('--slot-color', `var(--slot-${rec.slot % 4})`);
+            badge.style.setProperty('--slot-soft', `var(--slot-${rec.slot % 4}-soft)`);
+          } else {
+            badge.className = `num-badge ${rec.player === 'P2' ? 'num-badge--p2' : ''}`;
+          }
+          badge.textContent = `#${rec.number}`;
+          const name = document.createElement('span');
+          name.textContent = rec.playerName || (rec.player === 'P1' ? game.p1.name : game.p2.name);
+          name.className = 'helper-text';
+          name.style.margin = '0';
+          left.appendChild(badge);
+          left.appendChild(name);
+
+          const dur = document.createElement('strong');
+          dur.className = 'tnum';
+          dur.textContent = Engine.formatSeconds(rec.durationMs);
+          item.appendChild(left);
+          item.appendChild(dur);
+          slowestList.appendChild(item);
+        });
+      } else {
+        slowestCard.hidden = true;
+      }
+    }
+
+    function pauseGame(byUser) {
+      if (game.phase !== 'PLAYING' || (game.config && game.config.mode === 'ONLINE')) return;
+      if (rafTimerId !== null) {
+        root.cancelAnimationFrame(rafTimerId);
+        rafTimerId = null;
+      }
+      game.remainingMs = Math.max(0, game.deadlineMs - performance.now());
+      game.phase = 'PAUSED';
+      game.pausedByUser = Boolean(byUser);
+      pauseRemainingText.textContent = `${Engine.formatSeconds(game.remainingMs)} remaining`;
+      overlayPause.hidden = false;
+    }
+
+    function resumeGame() {
+      if (game.phase !== 'PAUSED') return;
+      overlayPause.hidden = true;
+      game.phase = 'PLAYING';
+      game.pausedByUser = false;
+      startRoundTimer(game.remainingMs);
+    }
+
+    function buildShareUrl(config) {
+      const base = root.location.href.split('?')[0].split('#')[0];
+      if (online.roomCode && (settings.mode === 'ONLINE' || (config && config.mode === 'ONLINE'))) {
+        const q = new URLSearchParams({
+          mode: 'ONLINE',
+          room: online.roomCode
+        });
+        return `${base}?${q.toString()}`;
+      }
+      const cfg = config || {
+        boardSeed: BoardGenerator.normalizeSeed(seedInput.value.trim()),
+        maxNumber: settings.maxNumber,
+        roundDurationMs: settings.timerSeconds * 1000,
+        layout: settings.layout,
+        ruleMode: settings.ruleMode,
+        mode: settings.mode
+      };
+      const q = new URLSearchParams({
+        seed: String(cfg.boardSeed),
+        max: String(cfg.maxNumber),
+        timer: String(Math.round(cfg.roundDurationMs / 1000)),
+        layout: cfg.layout,
+        rule: cfg.ruleMode,
+        mode: cfg.mode
+      });
+      return `${base}?${q.toString()}`;
+    }
+
+    function copyText(text, successMsg) {
+      if (root.navigator && root.navigator.clipboard && root.navigator.clipboard.writeText) {
+        root.navigator.clipboard.writeText(text).then(
+          () => showToast(successMsg),
+          () => fallbackCopy(text, successMsg)
+        );
+      } else {
+        fallbackCopy(text, successMsg);
+      }
+    }
+
+    function fallbackCopy(text, successMsg) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        showToast(successMsg);
+      } catch (_) {
+        showToast('Could not copy automatically.');
+      }
+    }
+
+    function quitToHome() {
+      cancelTimers();
+      overlayHandoff.hidden = true;
+      overlayPause.hidden = true;
+      if (online.connected) {
+        leaveOnlineRoom();
+        return;
+      }
+      game.phase = 'READY';
+      syncHomeUI();
+      showScreen('HOME');
+    }
+
+    // Wire up Settings Chips
+    document.querySelectorAll('[data-setting]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const key = btn.dataset.setting;
+        let val = btn.dataset.value;
+        if (key === 'timerSeconds' || key === 'maxNumber') val = Number(val);
+        if (key === 'mode' && val !== 'ONLINE' && online.connected) {
+          leaveOnlineRoom();
+        }
+        settings[key] = val;
+        Storage.saveSettings(settings);
+        syncHomeUI();
+      });
+    });
+
+    p1Input.addEventListener('input', () => {
+      settings.player1Name = p1Input.value.trim() || 'Player 1';
+      Storage.saveSettings(settings);
+      if (online.connected && document.activeElement !== lobbyNameInput) {
+        lobbyNameInput.value = p1Input.value;
+      }
+    });
+    p1Input.addEventListener('blur', () => {
+      p1Input.value = currentDisplayName();
+      settings.player1Name = p1Input.value;
+      Storage.saveSettings(settings);
+    });
+
+    p2Input.addEventListener('input', () => {
+      settings.player2Name = p2Input.value.trim() || 'Player 2';
+      Storage.saveSettings(settings);
+    });
+    p2Input.addEventListener('blur', () => {
+      p2Input.value = p2Input.value.trim() || 'Player 2';
+      settings.player2Name = p2Input.value;
+      Storage.saveSettings(settings);
+    });
+
+    customTimerInput.addEventListener('input', () => {
+      const raw = customTimerInput.value.trim();
+      if (!raw) return;
+      const val = Math.round(Number(raw));
+      if (Number.isFinite(val) && val >= 1 && val <= 300) {
+        settings.timerSeconds = val;
+        Storage.saveSettings(settings);
+        syncHomeUI();
+      }
+    });
+    customTimerInput.addEventListener('blur', () => {
+      settings.timerSeconds = clampTimerSeconds(customTimerInput.value);
+      customTimerInput.value = String(settings.timerSeconds);
+      Storage.saveSettings(settings);
+      syncHomeUI();
+    });
+
+    document.querySelectorAll('[data-online-action]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        onlineAction = btn.dataset.onlineAction;
+        syncHomeUI();
+      });
+    });
+
+    document.querySelectorAll('[data-create-size]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        createRoomSize = Number(btn.dataset.createSize);
+        syncHomeUI();
+      });
+    });
+
+    roomCodeInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && settings.mode === 'ONLINE' && onlineAction === 'JOIN') {
+        e.preventDefault();
+        joinOrOpenOnlineLobby();
+      }
+    });
+
+    lobbyNameInput.addEventListener('input', () => {
+      const nextName = lobbyNameInput.value.trim() || 'Player 1';
+      settings.player1Name = nextName;
+      p1Input.value = lobbyNameInput.value;
+      Storage.saveSettings(settings);
+      if (nameSyncTimeoutId) root.clearTimeout(nameSyncTimeoutId);
+      nameSyncTimeoutId = root.setTimeout(() => {
+        onlineClient.send({ type: 'Join', name: nextName });
+      }, 160);
+    });
+    lobbyNameInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        if (nameSyncTimeoutId) root.clearTimeout(nameSyncTimeoutId);
+        onlineClient.send({ type: 'Join', name: lobbyNameInput.value.trim() || 'Player 1' });
+      }
+    });
+
+    el('lobby-btn-copy').addEventListener('click', () => {
+      const url = buildShareUrl(null);
+      if (url) copyText(url, 'Room invite link copied!');
+    });
+    document.querySelectorAll('[data-room-size]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        onlineClient.send({ type: 'SetMaxPlayers', maxPlayers: Number(btn.dataset.roomSize) });
+      });
+    });
+    lobbyBtnReady.addEventListener('click', () => {
+      Audio.unlock();
+      const me = online.players.find((p) => p.id === online.myPlayerId);
+      if (me) onlineClient.send({ type: 'SetReady', ready: !me.ready });
+    });
+    lobbyBtnStart.addEventListener('click', () => {
+      Audio.unlock();
+      startOnlineMatch();
+    });
+    lobbyBtnSettings.addEventListener('click', () => {
+      online.lobbyMinimized = true;
+      overlayOnlineLobby.hidden = true;
+      syncHomeUI();
+    });
+    el('lobby-btn-leave').addEventListener('click', leaveOnlineRoom);
+
+    function toggleSound() {
+      settings.soundEnabled = !settings.soundEnabled;
+      Audio.setPreferences(settings.soundEnabled, settings.hapticsEnabled);
+      Storage.saveSettings(settings);
+      syncHomeUI();
+      if (settings.soundEnabled) {
+        Audio.unlock();
+        Audio.playCorrect(1);
+        showToast('Sound on');
+      } else {
+        showToast('Sound muted');
+      }
+    }
+
+    function toggleTheme() {
+      settings.themeMode = isEffectiveDark(settings.themeMode) ? 'LIGHT' : 'DARK';
+      applyTheme(settings.themeMode);
+      Storage.saveSettings(settings);
+      syncHomeUI();
+      if (activeScreen === 'GAME' && game.config && game.config.layout !== 'SHUFFLED_GRID') {
+        canvasRenderer.draw();
+      }
+      showToast(settings.themeMode === 'DARK' ? 'Dark mode' : 'Light mode');
+    }
+
+    el('btn-sound').addEventListener('click', toggleSound);
+    el('btn-sound-game').addEventListener('click', toggleSound);
+
+    el('btn-haptics').addEventListener('click', () => {
+      settings.hapticsEnabled = !settings.hapticsEnabled;
+      Audio.setPreferences(settings.soundEnabled, settings.hapticsEnabled);
+      Storage.saveSettings(settings);
+      syncHomeUI();
+    });
+
+    el('btn-theme').addEventListener('click', toggleTheme);
+    el('btn-theme-game').addEventListener('click', toggleTheme);
+
+    // Unlock Web Audio on the very first user gesture anywhere in the app.
+    document.addEventListener('pointerdown', () => Audio.unlock(), { once: true, passive: true });
+
+    el('btn-howto').addEventListener('click', () => { modalHowto.hidden = false; });
+    el('btn-howto-close').addEventListener('click', () => { modalHowto.hidden = true; });
+    modalHowto.addEventListener('click', (e) => {
+      if (e.target === modalHowto) modalHowto.hidden = true;
+    });
+
+    el('btn-copy-setup-link').addEventListener('click', () => {
+      const url = buildShareUrl(null);
+      if (url) copyText(url, 'Challenge link copied!');
+    });
+
+    el('btn-start').addEventListener('click', () => {
+      if (settings.mode === 'ONLINE') {
+        joinOrOpenOnlineLobby();
+      } else {
+        startMatch(null);
+      }
+    });
+    el('btn-pause').addEventListener('click', () => pauseGame(true));
+    el('btn-resume').addEventListener('click', resumeGame);
+    el('btn-restart-same').addEventListener('click', () => startMatch(game.config));
+    el('btn-home-game').addEventListener('click', quitToHome);
+    el('btn-pause-home').addEventListener('click', quitToHome);
+    el('btn-zoom-reset').addEventListener('click', () => canvasRenderer.resetZoom());
+
+    el('btn-handoff-ready').addEventListener('click', confirmTurnHandoff);
+    overlayHandoff.addEventListener('click', (e) => {
+      if (e.target === overlayHandoff) confirmTurnHandoff();
+    });
+
+    btnPlayNew.addEventListener('click', () => {
+      if (game.config && game.config.mode === 'ONLINE') {
+        seedInput.value = '';
+        startOnlineMatch(BoardGenerator.normalizeSeed(''));
+        return;
+      }
+      const nextCfg = Object.assign({}, game.config, {
+        boardSeed: BoardGenerator.normalizeSeed('')
+      });
+      seedInput.value = '';
+      startMatch(nextCfg);
+    });
+    btnRematch.addEventListener('click', () => {
+      if (game.config && game.config.mode === 'ONLINE') {
+        startOnlineMatch(game.config.boardSeed);
+        return;
+      }
+      startMatch(game.config);
+    });
+    btnResultsLobby.addEventListener('click', () => {
+      if (isOnlineHost()) {
+        onlineClient.send({ type: 'ReturnLobby' });
+      }
+    });
+    el('btn-copy-result-link').addEventListener('click', () => {
+      const msg = game.config && game.config.mode === 'ONLINE'
+        ? 'Room invite link copied!'
+        : 'Same-board challenge link copied!';
+      const url = buildShareUrl(game.config);
+      if (url) copyText(url, msg);
+    });
+    el('btn-home-results').addEventListener('click', quitToHome);
+
+    // Auto-pause local modes when tab is backgrounded
+    document.addEventListener('visibilitychange', () => {
+      if (game.config && game.config.mode === 'ONLINE') return;
+      if (document.hidden) {
+        if (activeScreen === 'GAME' && game.phase === 'PLAYING') {
+          pauseGame(false);
+        }
+      } else if (activeScreen === 'GAME' && game.phase === 'PAUSED' && !game.pausedByUser) {
+        resumeGame();
+      }
+    });
+
+    // Keyboard shortcuts
+    document.addEventListener('keydown', (e) => {
+      const tag = (e.target && e.target.tagName) || '';
+      const typing = tag === 'INPUT' || tag === 'TEXTAREA';
+      if (typing) return;
+
+      if (!modalHowto.hidden && e.key === 'Escape') {
+        modalHowto.hidden = true;
+        return;
+      }
+
+      if (activeScreen === 'GAME') {
+        if (game.phase === 'TURN_HANDOFF' && (e.key === 'Enter' || e.key === ' ')) {
+          e.preventDefault();
+          confirmTurnHandoff();
+          return;
+        }
+        if ((e.key === 'Escape' || e.key === 'p' || e.key === 'P' || e.key === ' ') && (!game.config || game.config.mode !== 'ONLINE')) {
+          if (game.phase === 'PLAYING') {
+            e.preventDefault();
+            pauseGame(true);
+          } else if (game.phase === 'PAUSED') {
+            e.preventDefault();
+            resumeGame();
+          }
+          return;
+        }
+        if ((e.key === 'r' || e.key === 'R') && game.config && game.config.layout !== 'SHUFFLED_GRID') {
+          canvasRenderer.resetZoom();
+        }
+      } else if (activeScreen === 'HOME' && e.key === 'Enter' && modalHowto.hidden && overlayOnlineLobby.hidden) {
+        if (settings.mode === 'ONLINE') joinOrOpenOnlineLobby();
+        else startMatch(null);
+      }
+    });
+
+    syncHomeUI();
+    showScreen('HOME');
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})(typeof window !== 'undefined' ? window : globalThis);
