@@ -30,14 +30,6 @@ jobs:
             target: aarch64-unknown-linux-gnu
             asset_suffix: linux-arm64
             archive: tar.gz
-          - os: macos-latest
-            target: aarch64-apple-darwin
-            asset_suffix: macos-arm64
-            archive: tar.gz
-          - os: macos-latest
-            target: x86_64-apple-darwin
-            asset_suffix: macos-x86_64
-            archive: tar.gz
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             asset_suffix: windows-x86_64
