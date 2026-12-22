@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.0.2] - 2026-12-22
+### Changed
+- Removed macOS targets from release builds (`linux-x86_64`, `linux-arm64`, and `windows-x86_64` binaries published).
+- Added Linux `systemd` deployment guide in `README.md`.
+
 ## [1.0.1] - 2026-12-22
 ### Added
 - Release workflow binary for Linux ARM64 (`aarch64-unknown-linux-gnu`).
