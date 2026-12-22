@@ -40,6 +40,54 @@ docker run --rm -p 8080:8080 number-jumble-rust
 
 Open `http://localhost:8080` to play, or check `http://localhost:8080/health`.
 
+## Run with systemd (Linux)
+Because release binaries embed all `public/` assets inside the single executable, no extra files or working directory assets are needed on the host.
+
+1. **Install the binary** (from the GitHub Release archive for `linux-x86_64` / `linux-arm64`, or `target/release/number-jumble-server`) and create a service user:
+   ```bash
+   sudo install -m 0755 number-jumble-server /usr/local/bin/number-jumble-server
+   sudo useradd --system --no-create-home --shell /usr/sbin/nologin number-jumble
+   ```
+
+2. **Create `/etc/systemd/system/number-jumble.service`:**
+   ```ini
+   [Unit]
+   Description=Number Jumble Webapp Server
+   After=network-online.target
+   Wants=network-online.target
+
+   [Service]
+   Type=simple
+   User=number-jumble
+   Group=number-jumble
+   Environment=HOST=0.0.0.0
+   Environment=PORT=8080
+   ExecStart=/usr/local/bin/number-jumble-server
+   Restart=on-failure
+   RestartSec=3
+   NoNewPrivileges=true
+   ProtectSystem=strict
+   ProtectHome=true
+   PrivateTmp=true
+
+   [Install]
+   WantedBy=multi-user.target
+   ```
+
+3. **Enable and start the service:**
+   ```bash
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now number-jumble
+   sudo systemctl status number-jumble
+   ```
+
+4. **View logs:**
+   ```bash
+   journalctl -u number-jumble -f
+   ```
+
+> Change `Environment=PORT=...` (and run `sudo systemctl daemon-reload && sudo systemctl restart number-jumble`) to run on a different port. Binding ports below `1024` (like `80`) requires `AmbientCapabilities=CAP_NET_BIND_SERVICE` or placing a reverse proxy (Caddy/Nginx) in front for HTTPS/WSS.
+
 ## Environment Variables
 | Variable | Default | Description |
 | :--- | :--- | :--- |
