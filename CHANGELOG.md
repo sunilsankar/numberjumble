@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.1.0] - 2026-12-23
+### Added
+- **Solo Arcade (6 Levels):** Escalating solo challenge from Level 1 (`1–20`, `14s`) up to Level 6 (`1–100`, `6s`) with 3 lives, `-2s`/`-3s` mis-tap penalties, speed/streak scoring, perfect-level bonus lives, and high-score tracking.
+- Home screen footer with version, author (`Sunil Sankar`), and GitHub link, plus custom PNG favicon (`public/assets/favicon.png`).
+
 ## [1.0.2] - 2026-12-22
 ### Changed
 - Removed macOS targets from release builds (`linux-x86_64`, `linux-arm64`, and `windows-x86_64` binaries published).
