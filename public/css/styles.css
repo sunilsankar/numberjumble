@@ -661,6 +661,34 @@ input:focus-visible {
   margin: 0 0 2px;
 }
 
+.site-footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 0 4px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.site-footer a {
+  color: var(--indigo);
+  text-decoration: none;
+  font-weight: 700;
+}
+
+.site-footer a:hover {
+  text-decoration: underline;
+}
+
+.site-footer a:focus-visible {
+  outline: 3px solid var(--indigo-bright);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
 /* ---------- Buttons ---------- */
 .btn {
   appearance: none;
@@ -1148,6 +1176,17 @@ input:focus-visible {
 
 .modal-card--p1 { border-color: var(--indigo); border-width: 3px; }
 .modal-card--p2 { border-color: var(--rose); border-width: 3px; }
+.modal-card--arcade { border-color: var(--emerald); border-width: 3px; }
+
+.arcade-bonus {
+  margin: 0;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: var(--emerald-soft);
+  color: var(--emerald);
+  font-size: 0.84rem;
+  font-weight: 800;
+}
 
 .modal-card--left {
   text-align: left;

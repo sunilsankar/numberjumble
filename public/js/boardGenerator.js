@@ -44,8 +44,11 @@
   }
 
   function defaultGridColumns(maxNumber, isLandscape) {
-    if (maxNumber === 30) return isLandscape ? 6 : 5;
-    if (maxNumber === 50) return isLandscape ? 10 : 5;
+    if (maxNumber <= 20) return isLandscape ? 5 : 4;
+    if (maxNumber <= 30) return isLandscape ? 6 : 5;
+    if (maxNumber <= 45) return isLandscape ? 9 : 5;
+    if (maxNumber <= 60) return isLandscape ? 10 : 6;
+    if (maxNumber <= 80) return isLandscape ? 10 : 8;
     return 10;
   }
 

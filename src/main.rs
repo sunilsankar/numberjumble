@@ -266,6 +266,7 @@ mod tests {
     #[test]
     fn embedded_assets_include_index_and_classic_preset() {
         assert!(PublicAssets::get("index.html").is_some());
+        assert!(PublicAssets::get("assets/favicon.png").is_some());
         assert!(PublicAssets::get("assets/logo.png").is_some());
         assert!(PublicAssets::get("assets/classic_sheet_1_to_100.json").is_some());
         assert!(PublicAssets::get("js/online.js").is_some());

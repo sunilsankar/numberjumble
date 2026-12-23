@@ -99,6 +99,12 @@
     const onlineCreateBox = el('online-create-box');
     const onlineJoinBox = el('online-join-box');
     const matchSettingsWrap = el('match-settings-wrap');
+    const timerGroup = el('timer-group');
+    const rangeGroup = el('range-group');
+    const ruleGroupLabel = el('rule-group-label');
+    const chipRuleFocus = el('chip-rule-focus');
+    const chipRuleArcade = el('chip-rule-arcade');
+    const ruleSubtitle = el('rule-subtitle');
     const roomCodeInput = el('room-code-input');
     const customTimerInput = el('custom-timer-input');
     const customTimerChip = customTimerInput.closest('.custom-timer-chip');
@@ -129,6 +135,13 @@
 
     const overlayPause = el('overlay-pause');
     const pauseRemainingText = el('pause-remaining-text');
+
+    const overlayArcadeLevel = el('overlay-arcade-level');
+    const arcadeLevelKicker = el('arcade-level-kicker');
+    const arcadeLevelTitle = el('arcade-level-title');
+    const arcadeLevelBody = el('arcade-level-body');
+    const arcadeLevelBonus = el('arcade-level-bonus');
+    const btnArcadeNext = el('btn-arcade-next');
 
     const overlayOnlineLobby = el('overlay-online-lobby');
     const lobbyTitle = el('lobby-title');
@@ -162,6 +175,7 @@
 
     let onlineAction = initialRoomCode ? 'JOIN' : 'CREATE';
     let createRoomSize = 4;
+    let arcadeRun = null;
 
     let online = {
       connected: false,
@@ -305,6 +319,7 @@
       const isPassAndPlay = settings.mode === 'PASS_AND_PLAY';
       const isOnline = settings.mode === 'ONLINE';
       const isOnlineJoin = isOnline && onlineAction === 'JOIN';
+      const isSoloArcade = settings.mode === 'SOLO' && settings.ruleMode === 'ARCADE';
 
       p1Label.textContent = isPassAndPlay ? 'Player 1 (Indigo Circle)' : 'Your Name';
       p1Label.classList.toggle('label-p1', isPassAndPlay);
@@ -313,6 +328,23 @@
       onlineCreateBox.hidden = !isOnline || isOnlineJoin;
       onlineJoinBox.hidden = !isOnline || !isOnlineJoin;
       matchSettingsWrap.hidden = isOnlineJoin;
+      timerGroup.hidden = isSoloArcade;
+      rangeGroup.hidden = isSoloArcade;
+
+      if (settings.mode === 'SOLO') {
+        ruleGroupLabel.textContent = 'Solo Mode';
+        chipRuleFocus.textContent = 'Focus (Single Board)';
+        chipRuleArcade.textContent = 'Arcade (6 Levels)';
+        ruleSubtitle.hidden = false;
+        ruleSubtitle.textContent = isSoloArcade
+          ? '6 escalating levels: 1–20 (14s) → 1–100 (6s), 3 lives, and -2s/-3s mis-tap penalties.'
+          : 'Relaxed single board with your chosen timer and number range.';
+      } else {
+        ruleGroupLabel.textContent = 'Mis-tap Rule';
+        chipRuleFocus.textContent = 'Focus (no penalty)';
+        chipRuleArcade.textContent = isOnline ? 'Arcade (-2s cooldown)' : 'Arcade (-2s penalty)';
+        ruleSubtitle.hidden = true;
+      }
 
       document.querySelectorAll('[data-online-action]').forEach((btn) => {
         const active = btn.dataset.onlineAction === onlineAction;
@@ -338,6 +370,8 @@
         btnStartLabel.textContent = online.connected
           ? `RETURN TO WAITING ROOM (${online.roomCode})`
           : (isOnlineJoin ? 'JOIN ROOM' : 'CREATE ONLINE ROOM');
+      } else if (isSoloArcade) {
+        btnStartLabel.textContent = 'START ARCADE (LEVEL 1)';
       } else {
         btnStartLabel.textContent = 'START GAME';
       }
@@ -373,7 +407,11 @@
       el('sound-game-icon-on').hidden = !settings.soundEnabled;
       el('sound-game-icon-off').hidden = settings.soundEnabled;
 
-      if (settings.mode === 'SOLO' && settings.bestFoundSolo > 0) {
+      if (isSoloArcade && settings.bestArcadeLevel > 0) {
+        bestBanner.hidden = false;
+        bestFoundText.textContent = `Best Arcade: Level ${settings.bestArcadeLevel}/${Engine.ARCADE_LEVELS.length}`;
+        bestMetaText.textContent = `${settings.bestArcadeScore} pts · Streak ${settings.bestStreakSolo}`;
+      } else if (settings.mode === 'SOLO' && !isSoloArcade && settings.bestFoundSolo > 0) {
         bestBanner.hidden = false;
         bestFoundText.textContent = `Best Found: ${settings.bestFoundSolo}`;
         const avgPart = settings.bestAvgFindMsSolo > 0
@@ -628,6 +666,17 @@
         meta.className = 'solo-meta tnum';
         meta.textContent = `${game.completedCount}/${game.nodes.length} played`;
         hudScores.appendChild(meta);
+      } else if (arcadeRun && game.config.mode === 'SOLO') {
+        const lvl = Engine.getArcadeLevel(arcadeRun.level);
+        const main = document.createElement('div');
+        main.className = 'solo-score tnum';
+        main.textContent = `L${lvl.level}/${Engine.ARCADE_LEVELS.length} · ${arcadeRun.levelFound}/${lvl.goalCount}`;
+        const hearts = '♥'.repeat(arcadeRun.lives) + '♡'.repeat(Math.max(0, Engine.ARCADE_MAX_LIVES - arcadeRun.lives));
+        const meta = document.createElement('div');
+        meta.className = 'solo-meta tnum';
+        meta.textContent = `${hearts} · ${arcadeRun.score} pts · Streak ${game.p1.streak}`;
+        hudScores.appendChild(main);
+        hudScores.appendChild(meta);
       } else {
         const main = document.createElement('div');
         main.className = 'solo-score tnum';
@@ -753,12 +802,64 @@
       }
     }
 
+    function startArcadeLevel(levelNum) {
+      const lvl = Engine.getArcadeLevel(levelNum);
+      const levelSeed = ((arcadeRun.baseSeed + (levelNum - 1) * 7919) >>> 0) || 1;
+      arcadeRun.level = lvl.level;
+      arcadeRun.levelFound = 0;
+      arcadeRun.levelMissed = 0;
+
+      const config = {
+        maxNumber: lvl.maxNumber,
+        roundDurationMs: lvl.roundDurationMs,
+        penaltyMs: lvl.penaltyMs,
+        layout: arcadeRun.layout,
+        mode: 'SOLO',
+        ruleMode: 'ARCADE',
+        player1Name: arcadeRun.playerName,
+        player2Name: 'Player 2',
+        boardSeed: levelSeed
+      };
+
+      const { isGrid, nodes } = prepareBoardUI(config);
+      const targetQueue = BoardGenerator.buildTargetQueue(config.maxNumber, config.boardSeed);
+      const firstTarget = targetQueue.shift() || null;
+
+      game = {
+        config,
+        phase: firstTarget !== null ? 'PLAYING' : 'COMPLETED',
+        pausedByUser: false,
+        nodes,
+        targetQueue,
+        targetNumber: firstTarget,
+        activePlayer: 'P1',
+        p1: Engine.createEmptyStats(config.player1Name),
+        p2: Engine.createEmptyStats('Player 2'),
+        findRecords: [],
+        completedCount: 0,
+        remainingMs: config.roundDurationMs,
+        deadlineMs: 0,
+        lastTickSec: -1
+      };
+      game.p1.streak = arcadeRun.streak;
+      game.p1.bestStreak = arcadeRun.bestStreak;
+
+      renderPreparedBoard(isGrid, config);
+      updateScoresVisual();
+      updateTargetVisual(true);
+      updateTimerVisual();
+      if (firstTarget !== null) {
+        startRoundTimer(config.roundDurationMs);
+      }
+    }
+
     function startMatch(customConfig) {
       Audio.unlock();
       cancelTimers();
       overlayHandoff.hidden = true;
       overlayPause.hidden = true;
       overlayOnlineLobby.hidden = true;
+      overlayArcadeLevel.hidden = true;
 
       const seedRaw = seedInput.value.trim();
       const boardSeed = customConfig
@@ -782,6 +883,30 @@
       settings.player2Name = config.player2Name;
       Storage.saveSettings(settings);
 
+      if (config.mode === 'SOLO' && config.ruleMode === 'ARCADE') {
+        arcadeRun = {
+          level: 1,
+          lives: Engine.ARCADE_MAX_LIVES,
+          score: 0,
+          totalFound: 0,
+          totalMissed: 0,
+          totalWrong: 0,
+          bestStreak: 0,
+          streak: 0,
+          durationsMs: [],
+          findRecords: [],
+          levelFound: 0,
+          levelMissed: 0,
+          baseSeed: boardSeed,
+          layout: config.layout,
+          playerName: config.player1Name,
+          wonAll: false
+        };
+        startArcadeLevel(1);
+        return;
+      }
+
+      arcadeRun = null;
       const { isGrid, nodes } = prepareBoardUI(config);
       const targetQueue = BoardGenerator.buildTargetQueue(config.maxNumber, config.boardSeed);
       const firstTarget = targetQueue.shift() || null;
@@ -1092,7 +1217,29 @@
           wrongFlash: null,
           correctBurst: { value, startTime: performance.now(), player }
         });
-        updateScoresVisual();
+
+        if (arcadeRun && game.config.mode === 'SOLO') {
+          const lvl = Engine.getArcadeLevel(arcadeRun.level);
+          arcadeRun.levelFound += 1;
+          arcadeRun.totalFound += 1;
+          arcadeRun.streak = stats.streak;
+          if (stats.bestStreak > arcadeRun.bestStreak) arcadeRun.bestStreak = stats.bestStreak;
+          arcadeRun.score += Engine.calcArcadePoints(game.remainingMs, game.config.roundDurationMs, stats.streak, lvl.level);
+          arcadeRun.durationsMs.push(elapsed);
+          arcadeRun.findRecords.push({ number: value, durationMs: elapsed, playerName: `Level ${lvl.level}` });
+          updateScoresVisual();
+
+          if (arcadeRun.levelFound >= lvl.goalCount || game.targetQueue.length === 0) {
+            if (lvl.level < Engine.ARCADE_LEVELS.length) {
+              showArcadeLevelClear(lvl);
+            } else {
+              finishArcadeRun(true);
+            }
+            return;
+          }
+        } else {
+          updateScoresVisual();
+        }
 
         const nextTarget = game.targetQueue.shift();
         if (nextTarget === undefined) {
@@ -1117,6 +1264,10 @@
       } else {
         stats.streak = 0;
         stats.wrongTapCount += 1;
+        if (arcadeRun && game.config.mode === 'SOLO') {
+          arcadeRun.streak = 0;
+          arcadeRun.totalWrong += 1;
+        }
         Audio.playWrong();
         updateScoresVisual();
 
@@ -1127,11 +1278,12 @@
         }
 
         if (game.config.ruleMode === 'ARCADE') {
-          penaltyBadge.textContent = '-2s';
+          const penaltyMs = game.config.penaltyMs || 2000;
+          penaltyBadge.textContent = `-${Math.round(penaltyMs / 1000)}s`;
           penaltyBadge.classList.remove('penalty-badge--show');
           void penaltyBadge.offsetWidth;
           penaltyBadge.classList.add('penalty-badge--show');
-          const adjusted = Math.max(0, game.remainingMs - 2000);
+          const adjusted = Math.max(0, game.remainingMs - penaltyMs);
           game.remainingMs = adjusted;
           updateTimerVisual();
           if (adjusted <= 0) {
@@ -1147,6 +1299,56 @@
       }
     }
 
+    function showArcadeLevelClear(clearedLvl) {
+      cancelTimers();
+      game.phase = 'LEVEL_CLEAR';
+      Audio.playVictory();
+      let gotBonus = false;
+      if (arcadeRun.levelMissed === 0 && arcadeRun.lives < Engine.ARCADE_MAX_LIVES) {
+        arcadeRun.lives += 1;
+        gotBonus = true;
+      }
+      const nextLvl = Engine.getArcadeLevel(clearedLvl.level + 1);
+      arcadeLevelKicker.textContent = `LEVEL ${clearedLvl.level} (${clearedLvl.title.toUpperCase()}) CLEAR!`;
+      arcadeLevelTitle.textContent = `Next: Level ${nextLvl.level} — ${nextLvl.title}`;
+      arcadeLevelBody.textContent =
+        `1–${nextLvl.maxNumber} board · Find ${nextLvl.goalCount} · ${Engine.formatSeconds(nextLvl.roundDurationMs)} each · -${Math.round(nextLvl.penaltyMs / 1000)}s mis-tap`;
+      arcadeLevelBonus.hidden = !gotBonus;
+      btnArcadeNext.textContent = `Start Level ${nextLvl.level}`;
+      overlayArcadeLevel.hidden = false;
+    }
+
+    function finishArcadeRun(wonAll) {
+      cancelTimers();
+      game.phase = 'COMPLETED';
+      game.targetNumber = null;
+      game.remainingMs = 0;
+      arcadeRun.wonAll = Boolean(wonAll);
+      syncBoardVisual({ timeoutReveal: false });
+      if (wonAll) Audio.playVictory();
+      else Audio.playTimeout();
+
+      settings = Storage.recordArcadeResult(settings, arcadeRun.level, arcadeRun.score, arcadeRun.bestStreak);
+      syncHomeUI();
+
+      game.p1 = {
+        name: arcadeRun.playerName,
+        foundCount: arcadeRun.totalFound,
+        missedCount: arcadeRun.totalMissed,
+        wrongTapCount: arcadeRun.totalWrong,
+        streak: arcadeRun.streak,
+        bestStreak: arcadeRun.bestStreak,
+        findDurationsMs: arcadeRun.durationsMs
+      };
+      game.findRecords = arcadeRun.findRecords;
+
+      renderResults();
+      showScreen('RESULTS');
+      if (wonAll) {
+        stopConfetti = NJ.launchConfetti(confettiCanvas);
+      }
+    }
+
     function handleTimeout() {
       if (game.targetNumber === null) return;
       const missedVal = game.targetNumber;
@@ -1159,12 +1361,23 @@
       game.completedCount += 1;
       game.phase = 'TIMEOUT_REVEAL';
 
+      if (arcadeRun && game.config.mode === 'SOLO') {
+        arcadeRun.lives = Math.max(0, arcadeRun.lives - 1);
+        arcadeRun.levelMissed += 1;
+        arcadeRun.totalMissed += 1;
+        arcadeRun.streak = 0;
+      }
+
       Audio.playTimeout();
       updateScoresVisual();
       updateTargetVisual(false);
       syncBoardVisual({ timeoutReveal: true, wrongFlash: null });
 
       transitionTimeoutId = root.setTimeout(() => {
+        if (arcadeRun && game.config.mode === 'SOLO' && (arcadeRun.lives <= 0 || game.targetQueue.length === 0)) {
+          finishArcadeRun(false);
+          return;
+        }
         const nextTarget = game.targetQueue.shift();
         if (nextTarget === undefined) {
           finishMatch();
@@ -1249,15 +1462,20 @@
 
       const avg = stats.avgMs !== undefined ? stats.avgMs : Engine.averageMs(stats);
       const fast = stats.fastestMs !== undefined ? stats.fastestMs : Engine.fastestMs(stats);
-      const rows = [
+      const rows = [];
+      if (stats.arcadeLevel !== undefined) {
+        rows.push(['Level Reached', `${stats.arcadeLevel} / ${Engine.ARCADE_LEVELS.length}`]);
+        rows.push(['Score', `${stats.arcadeScore} pts`]);
+      }
+      rows.push(
         ['Found', String(stats.foundCount)],
         ['Best Streak', String(stats.bestStreak)],
         ['Avg Time', avg > 0 ? Engine.formatSeconds(avg) : '—'],
         ['Fastest', fast > 0 ? Engine.formatSeconds(fast) : '—'],
         ['Mis-taps', String(stats.wrongTapCount)]
-      ];
+      );
       if (stats.missedCount !== undefined) {
-        rows.splice(1, 0, ['Missed', String(stats.missedCount)]);
+        rows.splice(stats.arcadeLevel !== undefined ? 3 : 1, 0, ['Missed', String(stats.missedCount)]);
       }
       rows.forEach(([label, val]) => {
         const row = document.createElement('div');
@@ -1323,7 +1541,18 @@
         el('btn-home-results').textContent = 'Home';
 
         const outcome = Engine.resolveOutcome(game.config.mode, game.p1, game.p2);
-        if (outcome.type === 'SOLO') {
+        if (arcadeRun && game.config.mode === 'SOLO') {
+          const clearedCount = arcadeRun.wonAll ? Engine.ARCADE_LEVELS.length : arcadeRun.level - 1;
+          titleEl.textContent = arcadeRun.wonAll ? 'Arcade Champion!' : `Game Over — Level ${arcadeRun.level}`;
+          subEl.textContent = `${arcadeRun.playerName} · ${arcadeRun.score} pts · ${clearedCount}/${Engine.ARCADE_LEVELS.length} levels cleared`;
+          statsGrid.className = 'stats-grid';
+          statsGrid.appendChild(
+            buildStatCard(
+              `${arcadeRun.playerName} — ARCADE RUN`,
+              Object.assign({}, game.p1, { arcadeLevel: arcadeRun.level, arcadeScore: arcadeRun.score })
+            )
+          );
+        } else if (outcome.type === 'SOLO') {
           titleEl.textContent = 'Round Complete!';
           subEl.textContent = `${game.p1.name}: ${game.p1.foundCount} of ${game.nodes.length} found`;
           statsGrid.className = 'stats-grid';
@@ -1463,6 +1692,8 @@
       cancelTimers();
       overlayHandoff.hidden = true;
       overlayPause.hidden = true;
+      overlayArcadeLevel.hidden = true;
+      arcadeRun = null;
       if (online.connected) {
         leaveOnlineRoom();
         return;
@@ -1652,7 +1883,20 @@
     });
     el('btn-pause').addEventListener('click', () => pauseGame(true));
     el('btn-resume').addEventListener('click', resumeGame);
-    el('btn-restart-same').addEventListener('click', () => startMatch(game.config));
+    function restartCurrentMatch() {
+      const baseCfg = arcadeRun
+        ? Object.assign({}, game.config, { boardSeed: arcadeRun.baseSeed })
+        : game.config;
+      startMatch(baseCfg);
+    }
+
+    el('btn-restart-same').addEventListener('click', restartCurrentMatch);
+    btnArcadeNext.addEventListener('click', () => {
+      if (!arcadeRun || game.phase !== 'LEVEL_CLEAR') return;
+      Audio.unlock();
+      overlayArcadeLevel.hidden = true;
+      startArcadeLevel(arcadeRun.level + 1);
+    });
     el('btn-home-game').addEventListener('click', quitToHome);
     el('btn-pause-home').addEventListener('click', quitToHome);
     el('btn-zoom-reset').addEventListener('click', () => canvasRenderer.resetZoom());
@@ -1679,7 +1923,7 @@
         startOnlineMatch(game.config.boardSeed);
         return;
       }
-      startMatch(game.config);
+      restartCurrentMatch();
     });
     btnResultsLobby.addEventListener('click', () => {
       if (isOnlineHost()) {
@@ -1719,6 +1963,11 @@
       }
 
       if (activeScreen === 'GAME') {
+        if (game.phase === 'LEVEL_CLEAR' && (e.key === 'Enter' || e.key === ' ')) {
+          e.preventDefault();
+          btnArcadeNext.click();
+          return;
+        }
         if (game.phase === 'TURN_HANDOFF' && (e.key === 'Enter' || e.key === ' ')) {
           e.preventDefault();
           confirmTurnHandoff();

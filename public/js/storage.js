@@ -17,7 +17,9 @@
     player2Name: 'Player 2',
     bestFoundSolo: 0,
     bestStreakSolo: 0,
-    bestAvgFindMsSolo: 0
+    bestAvgFindMsSolo: 0,
+    bestArcadeLevel: 0,
+    bestArcadeScore: 0
   };
 
   function loadSettings() {
@@ -56,10 +58,20 @@
     return next;
   }
 
+  function recordArcadeResult(settings, levelReached, score, bestStreak) {
+    const next = Object.assign({}, settings);
+    if (levelReached > next.bestArcadeLevel) next.bestArcadeLevel = levelReached;
+    if (score > next.bestArcadeScore) next.bestArcadeScore = score;
+    if (bestStreak > next.bestStreakSolo) next.bestStreakSolo = bestStreak;
+    saveSettings(next);
+    return next;
+  }
+
   NJ.Storage = {
     DEFAULT_SETTINGS,
     loadSettings,
     saveSettings,
-    recordSoloResult
+    recordSoloResult,
+    recordArcadeResult
   };
 })(typeof window !== 'undefined' ? window : globalThis);

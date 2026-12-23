@@ -89,7 +89,32 @@
     return { type: 'DRAW', ranked };
   }
 
+  const ARCADE_MAX_LIVES = 3;
+
+  const ARCADE_LEVELS = [
+    { level: 1, title: 'Warm-Up',       maxNumber: 20,  goalCount: 8,  roundDurationMs: 14000, penaltyMs: 2000 },
+    { level: 2, title: 'Quick Eyes',    maxNumber: 30,  goalCount: 10, roundDurationMs: 12000, penaltyMs: 2000 },
+    { level: 3, title: 'Crowd Control', maxNumber: 45,  goalCount: 10, roundDurationMs: 10000, penaltyMs: 2000 },
+    { level: 4, title: 'Hot Streak',    maxNumber: 60,  goalCount: 12, roundDurationMs: 9000,  penaltyMs: 3000 },
+    { level: 5, title: 'Turbo Hunt',    maxNumber: 80,  goalCount: 12, roundDurationMs: 7500,  penaltyMs: 3000 },
+    { level: 6, title: 'Final Rush',    maxNumber: 100, goalCount: 15, roundDurationMs: 6000,  penaltyMs: 3000 }
+  ];
+
+  function getArcadeLevel(levelNum) {
+    const idx = Math.max(0, Math.min(ARCADE_LEVELS.length - 1, (Number(levelNum) || 1) - 1));
+    return ARCADE_LEVELS[idx];
+  }
+
+  function calcArcadePoints(remainingMs, roundDurationMs, streak, levelNum) {
+    const speedRatio = roundDurationMs > 0 ? Math.max(0, Math.min(1, remainingMs / roundDurationMs)) : 0;
+    return 100 + (levelNum - 1) * 25 + Math.min(streak, 10) * 15 + Math.round(speedRatio * 50);
+  }
+
   NJ.Engine = {
+    ARCADE_MAX_LIVES,
+    ARCADE_LEVELS,
+    getArcadeLevel,
+    calcArcadePoints,
     createEmptyStats,
     averageMs,
     fastestMs,
