@@ -12,6 +12,12 @@ pub enum BoardLayout {
     ScatteredField,
     #[serde(rename = "SHUFFLED_GRID")]
     ShuffledGrid,
+    #[serde(rename = "HONEYCOMB_GRID")]
+    HoneycombGrid,
+    #[serde(rename = "CHAOS_SCATTER")]
+    ChaosScatter,
+    #[serde(rename = "CONSTELLATIONS")]
+    Constellations,
     #[serde(rename = "CLASSIC_CIRCLE")]
     ClassicCircle,
 }
@@ -234,16 +240,23 @@ mod tests {
 
     #[test]
     fn client_message_round_trips_with_camel_case_fields() {
-        let msg = ClientMessage::StartMatch {
-            max_number: 50,
-            round_duration_ms: 20_000,
-            layout: BoardLayout::ScatteredField,
-            rule_mode: RuleMode::Arcade,
-            board_seed: 12345,
-        };
-        let json = serde_json::to_string(&msg).expect("serialize");
-        let parsed: ClientMessage = serde_json::from_str(&json).expect("deserialize");
-        assert_eq!(parsed, msg);
+        for (layout, wire) in [
+            (BoardLayout::HoneycombGrid, "\"HONEYCOMB_GRID\""),
+            (BoardLayout::ChaosScatter, "\"CHAOS_SCATTER\""),
+            (BoardLayout::Constellations, "\"CONSTELLATIONS\""),
+        ] {
+            let msg = ClientMessage::StartMatch {
+                max_number: 50,
+                round_duration_ms: 20_000,
+                layout,
+                rule_mode: RuleMode::Arcade,
+                board_seed: 12345,
+            };
+            let json = serde_json::to_string(&msg).expect("serialize");
+            assert!(json.contains(wire));
+            let parsed: ClientMessage = serde_json::from_str(&json).expect("deserialize");
+            assert_eq!(parsed, msg);
+        }
     }
 
     #[test]

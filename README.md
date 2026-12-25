@@ -7,7 +7,7 @@ A self-contained **Rust** web application that compiles the complete **Number Ju
   - **Solo:** Single-player concentration mode with custom display name and local personal bests.
   - **Pass & Play (2–4P):** Local turn-by-turn mode on one device for 2–4 players with custom names and distinct player colors (Indigo, Rose, Emerald, Sky).
   - **Online Room (2–4 Players):** Waiting room until everyone joins and marks Ready, then a simultaneous real-time race via WebSockets (`ws`/`wss`) with custom display names, invite links (`?mode=ONLINE&room=CODE`), server-authoritative round timers, race claim arbitration, and live leaderboards.
-- **Custom timer & boards:** Quick timer presets (`5s`, `10s`, `15s`, `30s`) plus custom seconds per number (`1–300s`), `1–30` / `1–50` / `1–100` ranges, **Scattered Field**, **Shuffled Grid**, and **Classic Circle** layouts, and **Focus** vs. **Arcade** rules.
+- **Custom timer & boards:** Quick timer presets (`5s`, `10s`, `15s`, `30s`) plus custom seconds per number (`1–300s`), `1–30` / `1–50` / `1–100` ranges, **Scattered Field**, **Shuffled Grid**, **Honeycomb Grid**, **Number Islands**, **Chaos Jumble**, and **Classic Circle** layouts, and **Focus** vs. **Arcade** rules.
 - **Single-binary static hosting:** Release builds embed all HTML, CSS, JS, SVG, and preset JSON assets inside the executable via `rust-embed` (`8.14.0`). Debug builds (`cargo run`) serve straight from `public/` on disk.
 - **Health & preset APIs:**
   - `GET /health` — JSON status & active WebSocket room count.

@@ -11,12 +11,18 @@
   const LAYOUT_SUBTITLES = {
     SCATTERED_FIELD: 'Uses the full rectangular viewport with generous non-overlapping spacing.',
     SHUFFLED_GRID: 'Crisp Schulte-table-style matrix with tactile buttons and keyboard focus.',
+    HONEYCOMB_GRID: 'Staggered hexagonal cells that challenge horizontal and diagonal eye tracking.',
+    CONSTELLATIONS: 'Grouped number islands linked like constellations with open lanes between pockets.',
+    CHAOS_SCATTER: 'Scattered positions with tilted angles and varied sizes for maximum challenge.',
     CLASSIC_CIRCLE: 'Optional preset matching the exact coordinates of the 1–100 circle sheet.'
   };
 
   const LAYOUT_LABELS = {
     SCATTERED_FIELD: 'Scattered Field',
     SHUFFLED_GRID: 'Shuffled Grid',
+    HONEYCOMB_GRID: 'Honeycomb Grid',
+    CONSTELLATIONS: 'Number Islands',
+    CHAOS_SCATTER: 'Chaos Jumble',
     CLASSIC_CIRCLE: 'Classic Circle'
   };
 
@@ -63,7 +69,7 @@
     }
     if (params.has('layout')) {
       const l = params.get('layout');
-      if (l === 'SCATTERED_FIELD' || l === 'SHUFFLED_GRID' || l === 'CLASSIC_CIRCLE') {
+      if (Object.prototype.hasOwnProperty.call(LAYOUT_LABELS, l)) {
         settings.layout = l;
       }
     }
@@ -1858,6 +1864,18 @@
         createRoomSize = Number(btn.dataset.createSize);
         syncHomeUI();
       });
+    });
+
+    roomCodeInput.addEventListener('input', () => {
+      const upper = roomCodeInput.value.toUpperCase();
+      if (upper !== roomCodeInput.value) {
+        const start = roomCodeInput.selectionStart;
+        const end = roomCodeInput.selectionEnd;
+        roomCodeInput.value = upper;
+        if (start !== null && end !== null) {
+          roomCodeInput.setSelectionRange(start, end);
+        }
+      }
     });
 
     roomCodeInput.addEventListener('keydown', (e) => {

@@ -416,6 +416,14 @@ input:focus-visible {
   border-color: var(--indigo);
 }
 
+.text-input--upper {
+  text-transform: uppercase;
+}
+
+.text-input--upper::placeholder {
+  text-transform: none;
+}
+
 /* Optional challenge seed drawer */
 .seed-details {
   border-top: 1px dashed var(--border);

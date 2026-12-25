@@ -1,4 +1,4 @@
-/* Deterministic PRNG & board layout generators (Scattered Field, Shuffled Grid, Classic Circle) */
+/* Deterministic PRNG & board layout generators (Scattered Field, Shuffled Grid, Honeycomb Grid, Chaos Jumble, Number Islands, Classic Circle) */
 (function (root) {
   'use strict';
   const NJ = (root.NumberJumble = root.NumberJumble || {});
@@ -52,11 +52,20 @@
     return 10;
   }
 
+  function isClearOfNodes(placed, nx, ny, minDist, scaleX, scaleY) {
+    for (let j = 0; j < placed.length; j++) {
+      const dx = (placed[j].nx - nx) * scaleX;
+      const dy = (placed[j].ny - ny) * scaleY;
+      if (Math.hypot(dx, dy) < minDist) return false;
+    }
+    return true;
+  }
+
   /**
    * Aspect-aware rejection sampling across [padding, 1 - padding]
    * so numbers fill the rectangular viewport evenly with zero overlap.
    */
-  function generateScatteredField(maxNumber, seed, aspectRatio) {
+  function generateScatteredField(maxNumber, seed, aspectRatio, minDistFactor) {
     const rng = mulberry32(seed);
     const count = Math.max(1, maxNumber);
     const safeAspect = Math.min(2.3, Math.max(0.45, aspectRatio || 0.72));
@@ -68,7 +77,7 @@
     const scaleX = safeAspect >= 1 ? safeAspect : 1;
     const scaleY = safeAspect >= 1 ? 1 : 1 / safeAspect;
     const area = (spanX * scaleX) * (spanY * scaleY);
-    let minDist = Math.sqrt(area / count) * 0.72;
+    let minDist = Math.sqrt(area / count) * (minDistFactor || 0.72);
 
     const values = shuffle(
       Array.from({ length: count }, (_, i) => i + 1),
@@ -82,16 +91,7 @@
       while (true) {
         const nx = padX + rng() * spanX;
         const ny = padY + rng() * spanY;
-        let ok = true;
-        for (let j = 0; j < placed.length; j++) {
-          const dx = (placed[j].nx - nx) * scaleX;
-          const dy = (placed[j].ny - ny) * scaleY;
-          if (Math.hypot(dx, dy) < minDist) {
-            ok = false;
-            break;
-          }
-        }
-        if (ok || minDist < 0.015) {
+        if (isClearOfNodes(placed, nx, ny, minDist, scaleX, scaleY) || minDist < 0.015) {
           placed.push({ value, nx, ny, status: 'IDLE' });
           break;
         }
@@ -105,7 +105,99 @@
     return placed.sort((a, b) => a.value - b.value);
   }
 
-  function generateShuffledGrid(maxNumber, seed, isLandscape) {
+  function generateConstellations(maxNumber, seed, aspectRatio) {
+    const rng = mulberry32(seed);
+    const count = Math.max(1, maxNumber);
+    const safeAspect = Math.min(2.3, Math.max(0.45, aspectRatio || 0.72));
+    const padX = 0.065;
+    const padY = 0.06;
+    const spanX = 1 - 2 * padX;
+    const spanY = 1 - 2 * padY;
+    const scaleX = safeAspect >= 1 ? safeAspect : 1;
+    const scaleY = safeAspect >= 1 ? 1 : 1 / safeAspect;
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+    const islandCount = Math.min(count, count <= 25 ? 4 : count <= 55 ? 5 : 6);
+    const mX = 0.16;
+    const mY = 0.16;
+    const aSpanX = 1 - 2 * mX;
+    const aSpanY = 1 - 2 * mY;
+    let anchorMinDist = Math.sqrt((aSpanX * scaleX) * (aSpanY * scaleY) / islandCount) * 0.85;
+
+    const anchors = [];
+    for (let k = 0; k < islandCount; k++) {
+      let attempts = 0;
+      while (true) {
+        const ax = mX + rng() * aSpanX;
+        const ay = mY + rng() * aSpanY;
+        if (isClearOfNodes(anchors, ax, ay, anchorMinDist, scaleX, scaleY) || anchorMinDist < 0.05) {
+          anchors.push({ nx: ax, ny: ay });
+          break;
+        }
+        attempts++;
+        if (attempts >= 120) {
+          anchorMinDist *= 0.94;
+          attempts = 0;
+        }
+      }
+    }
+
+    const values = shuffle(Array.from({ length: count }, (_, i) => i + 1), rng);
+    const groups = Array.from({ length: islandCount }, () => []);
+    for (let i = 0; i < values.length; i++) {
+      groups[i % islandCount].push(values[i]);
+    }
+
+    const area = (spanX * scaleX) * (spanY * scaleY);
+    const minDistStart = Math.sqrt(area / count) * 0.62;
+    const maxSpread = Math.max(spanX * scaleX, spanY * scaleY) * 0.45;
+    const placed = [];
+
+    for (let k = 0; k < islandCount; k++) {
+      const anchor = anchors[k];
+      const members = groups[k];
+      let spread = minDistStart * Math.sqrt(members.length) * 0.78;
+      let minDist = minDistStart;
+
+      for (let i = 0; i < members.length; i++) {
+        const value = members[i];
+        let attempts = 0;
+        while (true) {
+          const angle = rng() * Math.PI * 2;
+          const r = Math.sqrt(rng()) * spread;
+          const nx = clamp(anchor.nx + (r * Math.cos(angle)) / scaleX, padX, 1 - padX);
+          const ny = clamp(anchor.ny + (r * Math.sin(angle)) / scaleY, padY, 1 - padY);
+          if (isClearOfNodes(placed, nx, ny, minDist, scaleX, scaleY) || minDist < 0.015) {
+            placed.push({ value, nx, ny, cluster: k, status: 'IDLE' });
+            break;
+          }
+          attempts++;
+          if (attempts >= 45) {
+            spread = Math.min(maxSpread, spread * 1.08);
+            minDist *= 0.96;
+            attempts = 0;
+          }
+        }
+      }
+    }
+    return placed.sort((a, b) => a.value - b.value);
+  }
+
+  function generateChaosJumble(maxNumber, seed, aspectRatio) {
+    const nodes = generateScatteredField(maxNumber, seed, aspectRatio, 0.78);
+    const rng = mulberry32((normalizeSeed(seed) ^ 0x9e3779b9) >>> 0);
+    const maxAngle = (35 * Math.PI) / 180;
+    return nodes.map((n) => ({
+      value: n.value,
+      nx: n.nx,
+      ny: n.ny,
+      rot: (rng() * 2 - 1) * maxAngle,
+      fontScale: 0.84 + rng() * 0.34,
+      status: 'IDLE'
+    }));
+  }
+
+  function generateGridNodes(maxNumber, seed, isLandscape, getCoords) {
     const rng = mulberry32(seed);
     const count = Math.max(1, maxNumber);
     const cols = defaultGridColumns(count, Boolean(isLandscape));
@@ -114,12 +206,33 @@
       Array.from({ length: count }, (_, i) => i + 1),
       rng
     );
-    return values.map((value, idx) => ({
-      value,
-      nx: ((idx % cols) + 0.5) / cols,
-      ny: (Math.floor(idx / cols) + 0.5) / rows,
-      status: 'IDLE'
+    return values.map((value, idx) => {
+      const pos = getCoords(Math.floor(idx / cols), idx % cols, cols, rows);
+      return { value, nx: pos.nx, ny: pos.ny, status: 'IDLE' };
+    });
+  }
+
+  function generateShuffledGrid(maxNumber, seed, isLandscape) {
+    return generateGridNodes(maxNumber, seed, isLandscape, (row, col, cols, rows) => ({
+      nx: (col + 0.5) / cols,
+      ny: (row + 0.5) / rows
     }));
+  }
+
+  function generateHoneycombGrid(maxNumber, seed, isLandscape) {
+    const padX = 0.03;
+    const padY = 0.035;
+    const spanX = 1 - 2 * padX;
+    const spanY = 1 - 2 * padY;
+    return generateGridNodes(maxNumber, seed, isLandscape, (row, col, cols, rows) => {
+      const cellW = spanX / (cols + (rows > 1 ? 0.5 : 0));
+      const cellH = spanY / rows;
+      const offset = row % 2 === 1 ? 1.0 : 0.5;
+      return {
+        nx: padX + (col + offset) * cellW,
+        ny: padY + (row + 0.5) * cellH
+      };
+    });
   }
 
   function generateClassicCircle(maxNumber, seed) {
@@ -168,6 +281,15 @@
     if (config.layout === 'SHUFFLED_GRID') {
       return generateShuffledGrid(config.maxNumber, config.boardSeed, isLandscape);
     }
+    if (config.layout === 'HONEYCOMB_GRID') {
+      return generateHoneycombGrid(config.maxNumber, config.boardSeed, isLandscape);
+    }
+    if (config.layout === 'CHAOS_SCATTER') {
+      return generateChaosJumble(config.maxNumber, config.boardSeed, aspectRatio);
+    }
+    if (config.layout === 'CONSTELLATIONS') {
+      return generateConstellations(config.maxNumber, config.boardSeed, aspectRatio);
+    }
     if (config.layout === 'CLASSIC_CIRCLE') {
       return generateClassicCircle(config.maxNumber, config.boardSeed);
     }
@@ -188,7 +310,10 @@
     shuffle,
     defaultGridColumns,
     generateScatteredField,
+    generateChaosJumble,
+    generateConstellations,
     generateShuffledGrid,
+    generateHoneycombGrid,
     generateClassicCircle,
     buildBoard,
     buildTargetQueue

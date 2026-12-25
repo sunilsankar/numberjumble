@@ -163,6 +163,108 @@
       ctx.closePath();
     }
 
+    function computeHoneycombHexRadius(nodes, boxW, boxH, currentScale) {
+      if (!nodes || nodes.length === 0) return 24;
+      const ys = [];
+      for (let i = 0; i < nodes.length; i++) {
+        const ny = nodes[i].ny;
+        if (!ys.some((v) => Math.abs(v - ny) < 1e-4)) ys.push(ny);
+      }
+      ys.sort((a, b) => a - b);
+      let minDy = 1;
+      for (let k = 1; k < ys.length; k++) {
+        minDy = Math.min(minDy, ys[k] - ys[k - 1]);
+      }
+      const firstRowY = ys[0];
+      const rowXs = [];
+      for (let i = 0; i < nodes.length; i++) {
+        if (Math.abs(nodes[i].ny - firstRowY) < 1e-4) rowXs.push(nodes[i].nx);
+      }
+      rowXs.sort((a, b) => a - b);
+      let minDx = 1;
+      for (let k = 1; k < rowXs.length; k++) {
+        minDx = Math.min(minDx, rowXs[k] - rowXs[k - 1]);
+      }
+      const sx = minDx * boxW * currentScale;
+      const sy = minDy * boxH * currentScale;
+      return Math.min(sx * 0.52, sy * 0.60, Math.min(boxW, boxH) * 0.14 * currentScale);
+    }
+
+    function drawConstellations(nodes, pal, markerRadius) {
+      const clusters = new Map();
+      for (let i = 0; i < nodes.length; i++) {
+        const key = nodes[i].cluster || 0;
+        const pt = mapNodeToScreen(nodes[i]);
+        if (!clusters.has(key)) clusters.set(key, []);
+        clusters.get(key).push(pt);
+      }
+
+      const padBoxW = Math.max(1, width - OUTER_PAD_PX * 2) * scale;
+      const padBoxH = Math.max(1, height - OUTER_PAD_PX * 2) * scale;
+      ctx.save();
+      drawRoundedRect(width * 0.5 - padBoxW * 0.5 + panX, height * 0.5 - padBoxH * 0.5 + panY, padBoxW, padBoxH, 24);
+      ctx.clip();
+
+      clusters.forEach((pts) => {
+        if (!pts.length) return;
+        let sx = 0;
+        let sy = 0;
+        for (let i = 0; i < pts.length; i++) {
+          sx += pts[i].x;
+          sy += pts[i].y;
+        }
+        const gx = sx / pts.length;
+        const gy = sy / pts.length;
+        let maxR = markerRadius;
+        for (let i = 0; i < pts.length; i++) {
+          maxR = Math.max(maxR, Math.hypot(pts[i].x - gx, pts[i].y - gy));
+        }
+
+        ctx.beginPath();
+        ctx.arc(gx, gy, maxR + markerRadius * 1.15, 0, Math.PI * 2);
+        ctx.fillStyle = pal.indigo;
+        ctx.globalAlpha = 0.055;
+        ctx.fill();
+        ctx.strokeStyle = pal.border;
+        ctx.globalAlpha = 0.7;
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+
+        // Connect island points via Prim's MST so constellation lines never tangle.
+        if (pts.length > 1) {
+          const inTree = new Array(pts.length).fill(false);
+          inTree[0] = true;
+          ctx.beginPath();
+          for (let edges = 0; edges < pts.length - 1; edges++) {
+            let bestA = 0;
+            let bestB = 0;
+            let bestDist = Infinity;
+            for (let a = 0; a < pts.length; a++) {
+              if (!inTree[a]) continue;
+              for (let b = 0; b < pts.length; b++) {
+                if (inTree[b]) continue;
+                const d = Math.hypot(pts[a].x - pts[b].x, pts[a].y - pts[b].y);
+                if (d < bestDist) {
+                  bestDist = d;
+                  bestA = a;
+                  bestB = b;
+                }
+              }
+            }
+            inTree[bestB] = true;
+            ctx.moveTo(pts[bestA].x, pts[bestA].y);
+            ctx.lineTo(pts[bestB].x, pts[bestB].y);
+          }
+          ctx.strokeStyle = pal.indigo;
+          ctx.globalAlpha = 0.24;
+          ctx.lineWidth = 1.25;
+          ctx.stroke();
+        }
+      });
+
+      ctx.restore();
+    }
+
     function draw(nowTs) {
       if (width <= 0 || height <= 0) return;
       const now = nowTs || performance.now();
@@ -199,9 +301,14 @@
       }
 
       const count = state.nodes.length;
+      const isHoneycomb = state.layout === 'HONEYCOMB_GRID';
+      const boxW = Math.max(1, width - OUTER_PAD_PX * 2);
+      const boxH = Math.max(1, height - OUTER_PAD_PX * 2);
+      const honeycombHexR = isHoneycomb ? computeHoneycombHexRadius(state.nodes, boxW, boxH, scale) : 0;
       const countBoost = count <= 30 ? 1.4 : count <= 50 ? 1.18 : 1;
-      const baseFontPx = Math.max(13, Math.min(44, Math.min(width, height) * 0.044 * countBoost * scale));
-      const markerRadius = baseFontPx * 0.92;
+      const rawFontPx = Math.max(13, Math.min(44, Math.min(width, height) * 0.044 * countBoost * scale));
+      const baseFontPx = isHoneycomb ? Math.max(12, Math.min(rawFontPx, honeycombHexR * 0.92)) : rawFontPx;
+      const markerRadius = isHoneycomb ? Math.min(baseFontPx * 0.92, honeycombHexR * 0.78) : baseFontPx * 0.92;
 
       ctx.font = `800 ${baseFontPx.toFixed(1)}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
       ctx.textAlign = 'center';
@@ -231,15 +338,34 @@
 
       const pulsePhase = state.timeoutReveal ? 0.5 + 0.5 * Math.sin(now / 140) : 1;
 
+      if (state.layout === 'CONSTELLATIONS' && count > 0) {
+        drawConstellations(state.nodes, pal, markerRadius);
+      }
+
       for (let i = 0; i < count; i++) {
         const node = state.nodes[i];
         let { x, y } = mapNodeToScreen(node);
+        const nodeScale = node.fontScale || 1;
+        const nodeFontPx = baseFontPx * nodeScale;
+        const nodeMarkerR = markerRadius * nodeScale;
+
+        if (isHoneycomb) {
+          drawPolygon(x, y, honeycombHexR, 6, -Math.PI / 2);
+          ctx.fillStyle = pal.border;
+          ctx.globalAlpha = 0.2;
+          ctx.fill();
+          ctx.globalAlpha = 0.9;
+          ctx.lineWidth = 1.25;
+          ctx.strokeStyle = pal.border;
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+        }
 
         const isWrong = wrongProg > 0 && state.wrongFlash && state.wrongFlash.value === node.value;
         if (isWrong) {
           x += Math.sin(wrongProg * Math.PI * 5) * 6 * wrongProg;
           ctx.beginPath();
-          ctx.arc(x, y, markerRadius * 1.15, 0, Math.PI * 2);
+          ctx.arc(x, y, nodeMarkerR * 1.15, 0, Math.PI * 2);
           ctx.fillStyle = pal.red;
           ctx.globalAlpha = 0.25 * wrongProg;
           ctx.fill();
@@ -251,7 +377,7 @@
             ? pal.slots[state.correctBurst.slot % pal.slots.length]
             : pal.p1;
           ctx.beginPath();
-          ctx.arc(x, y, markerRadius * (1 + burstProg * 1.1), 0, Math.PI * 2);
+          ctx.arc(x, y, nodeMarkerR * (1 + burstProg * 1.1), 0, Math.PI * 2);
           ctx.strokeStyle = burstColor;
           ctx.lineWidth = 3;
           ctx.globalAlpha = (1 - burstProg) * 0.65;
@@ -264,7 +390,7 @@
 
         if (node.status === 'FOUND_P1') {
           ctx.beginPath();
-          ctx.arc(x, y, markerRadius, 0, Math.PI * 2);
+          ctx.arc(x, y, nodeMarkerR, 0, Math.PI * 2);
           ctx.fillStyle = pal.p1;
           ctx.globalAlpha = 0.14;
           ctx.fill();
@@ -275,16 +401,16 @@
         } else if (node.status === 'FOUND_SLOT') {
           const shape = slotIdx % 4;
           if (shape === 1) {
-            const half = markerRadius * 0.94;
+            const half = nodeMarkerR * 0.94;
             drawRoundedRect(x - half, y - half, half * 2, half * 2, 6);
           } else if (shape === 2) {
             // Upward triangle shifted down slightly so digits sit comfortably in the wide middle.
-            drawPolygon(x, y + markerRadius * 0.22, markerRadius * 1.56, 3, -Math.PI / 2);
+            drawPolygon(x, y + nodeMarkerR * 0.22, nodeMarkerR * 1.56, 3, -Math.PI / 2);
           } else if (shape === 3) {
-            drawPolygon(x, y, markerRadius * 1.14, 6, 0);
+            drawPolygon(x, y, nodeMarkerR * 1.14, 6, 0);
           } else {
             ctx.beginPath();
-            ctx.arc(x, y, markerRadius, 0, Math.PI * 2);
+            ctx.arc(x, y, nodeMarkerR, 0, Math.PI * 2);
           }
           ctx.fillStyle = slotColor;
           ctx.globalAlpha = 0.22;
@@ -294,7 +420,7 @@
           ctx.strokeStyle = slotColor;
           ctx.stroke();
         } else if (node.status === 'MISSED_REVEALED') {
-          const r = markerRadius * (1.04 + 0.16 * pulsePhase);
+          const r = nodeMarkerR * (1.04 + 0.16 * pulsePhase);
           ctx.beginPath();
           ctx.arc(x, y, r, 0, Math.PI * 2);
           ctx.fillStyle = pal.amber;
@@ -320,7 +446,18 @@
         } else {
           ctx.fillStyle = pal.text;
         }
-        ctx.fillText(String(node.value), x, y + baseFontPx * 0.04);
+        if (node.fontScale) {
+          ctx.font = `800 ${nodeFontPx.toFixed(1)}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
+        }
+        if (node.rot) {
+          ctx.save();
+          ctx.translate(x, y);
+          ctx.rotate(node.rot);
+          ctx.fillText(String(node.value), 0, nodeFontPx * 0.04);
+          ctx.restore();
+        } else {
+          ctx.fillText(String(node.value), x, y + nodeFontPx * 0.04);
+        }
       }
 
       ctx.restore();

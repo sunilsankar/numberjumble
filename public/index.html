@@ -98,7 +98,7 @@
 
             <div id="online-join-box" class="field" hidden>
               <label for="room-code-input">Room Code</label>
-              <input id="room-code-input" class="text-input tnum" type="text" maxlength="24" placeholder="Enter room code (e.g. ALPHA1)" autocapitalize="characters" />
+              <input id="room-code-input" class="text-input text-input--upper tnum" type="text" maxlength="24" placeholder="Enter room code (e.g. ALPHA1)" autocapitalize="characters" autocomplete="off" spellcheck="false" />
               <p class="helper-text">Ask the host for their 6-character code or invite link.</p>
             </div>
           </div>
@@ -134,6 +134,9 @@
           <div class="chip-row">
             <button type="button" class="chip" data-setting="layout" data-value="SCATTERED_FIELD">Scattered Field</button>
             <button type="button" class="chip" data-setting="layout" data-value="SHUFFLED_GRID">Shuffled Grid</button>
+            <button type="button" class="chip" data-setting="layout" data-value="HONEYCOMB_GRID">Honeycomb Grid</button>
+            <button type="button" class="chip" data-setting="layout" data-value="CONSTELLATIONS">Number Islands</button>
+            <button type="button" class="chip" data-setting="layout" data-value="CHAOS_SCATTER">Chaos Jumble</button>
             <button type="button" class="chip" data-setting="layout" data-value="CLASSIC_CIRCLE">Classic Circle</button>
           </div>
           <p id="layout-subtitle" class="helper-text"></p>
@@ -347,7 +350,7 @@
         <li><strong>Focus vs. Arcade:</strong> In Solo, <strong>Arcade</strong> runs 6 escalating levels (1–20 at 14s up to 1–100 at 6s) with 3 lives and -2s/-3s mis-tap penalties. In 2P/Online, mis-taps reset your streak and Arcade adds a 2s penalty.</li>
         <li><strong>Pass &amp; Play:</strong> 2–4 players take alternating turns on one device, each with a distinct color and shape (Indigo Circle, Rose Square, Emerald Triangle, Sky Hexagon). Ties break by fastest average find time.</li>
         <li><strong>Online Room:</strong> Share a room code or invite link so 2–4 players join a waiting room, mark Ready, and race simultaneously on the exact same board and target. First tap wins the number; Arcade adds a 2s tap cooldown on mis-taps.</li>
-        <li><strong>Zoom &amp; Pan:</strong> On Scattered Field and Classic Circle, pinch or scroll to zoom up to 3.2×. Double-tap empty space or click <strong>Reset Zoom</strong> to zoom back out.</li>
+        <li><strong>Zoom &amp; Pan:</strong> On Scattered Field, Honeycomb Grid, Number Islands, Chaos Jumble, and Classic Circle, pinch or scroll to zoom up to 3.2×. Double-tap empty space or click <strong>Reset Zoom</strong> to zoom back out.</li>
       </ul>
       <div class="modal-actions">
         <button id="btn-howto-close" type="button" class="btn btn--primary btn--full">Got it</button>
