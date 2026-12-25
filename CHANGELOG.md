@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.2.0] - 2026-12-25
+### Added
+- **4-Player Pass & Play & Slot Markers:** Expanded Pass & Play to 2–4 players with distinct slot colors and shapes (`Indigo Circle`, `Rose Square`, `Emerald Triangle`, `Sky Hexagon`) marked on found board numbers, the active `FIND` target pill, HUD score chips, and the turn handoff modal.
+- **New Board Layouts:** Added **Honeycomb Grid** (`HONEYCOMB_GRID`), **Number Islands** (`CONSTELLATIONS`), and **Chaos Jumble** (`CHAOS_SCATTER`) across local and Online Room modes.
+
+### Changed
+- Automatically uppercases characters typed or pasted in the Join Room code input.
+
+### Fixed
+- Fixed CSS cascade order on Shuffled Grid so claimed slot colors and shapes render on found grid cells, and lengthened the Pass & Play handoff beat (`600ms`) so newly claimed marks stay visible before masking.
+
 ## [1.1.0] - 2026-12-23
 ### Added
 - **Solo Arcade (6 Levels):** Escalating solo challenge from Level 1 (`1–20`, `14s`) up to Level 6 (`1–100`, `6s`) with 3 lives, `-2s`/`-3s` mis-tap penalties, speed/streak scoring, perfect-level bonus lives, and high-score tracking.
