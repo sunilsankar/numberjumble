@@ -5,7 +5,7 @@
   const { BoardGenerator, Engine, Storage, Audio, Online } = NJ;
 
   const TIMEOUT_REVEAL_MS = 1200;
-  const HANDOFF_BEAT_MS = 260;
+  const HANDOFF_BEAT_MS = 600;
   const PRESET_TIMERS = [5, 10, 15, 30];
 
   const LAYOUT_SUBTITLES = {
@@ -91,10 +91,15 @@
     };
 
     const seedInput = el('seed-input');
+    const passCountWrap = el('pass-count-wrap');
     const p1Label = el('player1-label');
     const p1Input = el('player1-input');
     const p2Field = el('player2-field');
     const p2Input = el('player2-input');
+    const p3Field = el('player3-field');
+    const p3Input = el('player3-input');
+    const p4Field = el('player4-field');
+    const p4Input = el('player4-input');
     const onlineRoomWrap = el('online-room-wrap');
     const onlineCreateBox = el('online-create-box');
     const onlineJoinBox = el('online-join-box');
@@ -199,9 +204,9 @@
       nodes: [],
       targetQueue: [],
       targetNumber: null,
-      activePlayer: 'P1',
-      p1: Engine.createEmptyStats('Player 1'),
-      p2: Engine.createEmptyStats('Player 2'),
+      activeIndex: 0,
+      p1: Engine.createEmptyStats('Player 1', 0),
+      players: [],
       findRecords: [],
       completedCount: 0,
       remainingMs: 15000,
@@ -321,9 +326,19 @@
       const isOnlineJoin = isOnline && onlineAction === 'JOIN';
       const isSoloArcade = settings.mode === 'SOLO' && settings.ruleMode === 'ARCADE';
 
+      const passCount = settings.passAndPlayCount || 2;
+      passCountWrap.hidden = !isPassAndPlay;
       p1Label.textContent = isPassAndPlay ? 'Player 1 (Indigo Circle)' : 'Your Name';
-      p1Label.classList.toggle('label-p1', isPassAndPlay);
+      p1Label.classList.toggle('label-slot', isPassAndPlay);
+      p1Label.style.setProperty('--slot-color', 'var(--slot-0)');
       p2Field.hidden = !isPassAndPlay;
+      p3Field.hidden = !isPassAndPlay || passCount < 3;
+      p4Field.hidden = !isPassAndPlay || passCount < 4;
+      document.querySelectorAll('[data-pass-count]').forEach((btn) => {
+        const active = Number(btn.dataset.passCount) === passCount;
+        btn.classList.toggle('chip--active', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
       onlineRoomWrap.hidden = !isOnline;
       onlineCreateBox.hidden = !isOnline || isOnlineJoin;
       onlineJoinBox.hidden = !isOnline || !isOnlineJoin;
@@ -359,6 +374,8 @@
 
       if (document.activeElement !== p1Input) p1Input.value = settings.player1Name;
       if (document.activeElement !== p2Input) p2Input.value = settings.player2Name;
+      if (document.activeElement !== p3Input) p3Input.value = settings.player3Name;
+      if (document.activeElement !== p4Input) p4Input.value = settings.player4Name;
       if (initialSeed && !seedInput.value) seedInput.value = initialSeed;
       if (initialRoomCode && !roomCodeInput.value) {
         roomCodeInput.value = initialRoomCode;
@@ -608,12 +625,61 @@
       timerText.textContent = Engine.formatSeconds(game.remainingMs);
     }
 
+    function createSlotShapeSvg(slot, className) {
+      const ns = 'http://www.w3.org/2000/svg';
+      const svg = document.createElementNS(ns, 'svg');
+      svg.setAttribute('viewBox', '0 0 16 16');
+      svg.setAttribute('class', className || 'slot-shape');
+      svg.setAttribute('aria-hidden', 'true');
+      const shape = (slot || 0) % 4;
+      let node;
+      if (shape === 1) {
+        node = document.createElementNS(ns, 'rect');
+        node.setAttribute('x', '2.2');
+        node.setAttribute('y', '2.2');
+        node.setAttribute('width', '11.6');
+        node.setAttribute('height', '11.6');
+        node.setAttribute('rx', '2');
+      } else if (shape === 2) {
+        node = document.createElementNS(ns, 'polygon');
+        node.setAttribute('points', '8,1.5 14.8,14 1.2,14');
+      } else if (shape === 3) {
+        node = document.createElementNS(ns, 'polygon');
+        node.setAttribute('points', '4.5,2 11.5,2 15,8 11.5,14 4.5,14 1,8');
+      } else {
+        node = document.createElementNS(ns, 'circle');
+        node.setAttribute('cx', '8');
+        node.setAttribute('cy', '8');
+        node.setAttribute('r', '5.8');
+      }
+      node.setAttribute('fill', 'currentColor');
+      node.setAttribute('fill-opacity', '0.24');
+      node.setAttribute('stroke', 'currentColor');
+      node.setAttribute('stroke-width', '2');
+      node.setAttribute('stroke-linejoin', 'round');
+      svg.appendChild(node);
+      return svg;
+    }
+
     function updateTargetVisual(pop) {
       const isMissed = game.phase === 'TIMEOUT_REVEAL';
+      const isPassTurn = Boolean(game.config && game.config.mode === 'PASS_AND_PLAY' && !isMissed && game.targetNumber !== null);
       targetLabel.textContent = isMissed ? 'MISSED' : 'FIND';
       targetLabel.classList.toggle('target-box__label--missed', isMissed);
       targetPill.classList.toggle('target-pill--missed', isMissed);
-      targetPill.textContent = game.targetNumber !== null ? String(game.targetNumber) : '—';
+      targetPill.classList.toggle('target-pill--slot', isPassTurn);
+      targetPill.textContent = '';
+      if (isPassTurn) {
+        const slot = (activeStats().slot || 0) % 4;
+        targetPill.style.setProperty('--slot-color', `var(--slot-${slot})`);
+        targetPill.style.setProperty('--slot-soft', `var(--slot-${slot}-soft)`);
+        targetPill.appendChild(createSlotShapeSvg(slot, 'slot-shape slot-shape--target'));
+        targetPill.appendChild(document.createTextNode(String(game.targetNumber)));
+      } else {
+        targetPill.style.removeProperty('--slot-color');
+        targetPill.style.removeProperty('--slot-soft');
+        targetPill.textContent = game.targetNumber !== null ? String(game.targetNumber) : '—';
+      }
       if (pop) {
         targetPill.classList.remove('target-pill--pop');
         void targetPill.offsetWidth;
@@ -621,51 +687,37 @@
       }
     }
 
+    function renderSlotScores(players, isHighlighted) {
+      const wrap = document.createElement('div');
+      wrap.className = 'mp-scores';
+      players.forEach((p, idx) => {
+        const chip = document.createElement('span');
+        chip.className = `player-chip player-chip--online ${isHighlighted(p, idx) ? 'player-chip--you' : ''}`;
+        chip.style.setProperty('--slot-color', `var(--slot-${p.slot % 4})`);
+        chip.style.setProperty('--slot-soft', `var(--slot-${p.slot % 4}-soft)`);
+        chip.appendChild(createSlotShapeSvg(p.slot % 4, 'slot-shape'));
+        chip.appendChild(document.createTextNode(`${p.name}: ${p.foundCount}`));
+        wrap.appendChild(chip);
+      });
+      hudScores.appendChild(wrap);
+
+      const meta = document.createElement('div');
+      meta.className = 'solo-meta tnum';
+      meta.textContent = `${game.completedCount}/${game.nodes.length} played`;
+      hudScores.appendChild(meta);
+    }
+
     function updateScoresVisual() {
       hudScores.innerHTML = '';
       if (!game.config) return;
       if (game.config.mode === 'ONLINE') {
-        const wrap = document.createElement('div');
-        wrap.className = 'mp-scores';
         const sorted = online.players.slice().sort((a, b) => {
           if (b.foundCount !== a.foundCount) return b.foundCount - a.foundCount;
           return a.slot - b.slot;
         });
-        sorted.forEach((p) => {
-          const chip = document.createElement('span');
-          const isYou = p.id === online.myPlayerId;
-          chip.className = `player-chip player-chip--online ${isYou ? 'player-chip--you' : ''}`;
-          chip.style.setProperty('--slot-color', `var(--slot-${p.slot % 4})`);
-          chip.style.setProperty('--slot-soft', `var(--slot-${p.slot % 4}-soft)`);
-          chip.textContent = `${p.name}: ${p.foundCount}`;
-          wrap.appendChild(chip);
-        });
-        hudScores.appendChild(wrap);
-
-        const meta = document.createElement('div');
-        meta.className = 'solo-meta tnum';
-        meta.textContent = `${game.completedCount}/${game.nodes.length} played`;
-        hudScores.appendChild(meta);
+        renderSlotScores(sorted, (p) => p.id === online.myPlayerId);
       } else if (game.config.mode === 'PASS_AND_PLAY') {
-        const wrap = document.createElement('div');
-        wrap.className = 'mp-scores';
-
-        const c1 = document.createElement('span');
-        c1.className = `player-chip player-chip--p1 ${game.activePlayer === 'P1' ? 'player-chip--active' : ''}`;
-        c1.textContent = `${game.p1.name}: ${game.p1.foundCount}`;
-
-        const c2 = document.createElement('span');
-        c2.className = `player-chip player-chip--p2 ${game.activePlayer === 'P2' ? 'player-chip--active' : ''}`;
-        c2.textContent = `${game.p2.name}: ${game.p2.foundCount}`;
-
-        wrap.appendChild(c1);
-        wrap.appendChild(c2);
-        hudScores.appendChild(wrap);
-
-        const meta = document.createElement('div');
-        meta.className = 'solo-meta tnum';
-        meta.textContent = `${game.completedCount}/${game.nodes.length} played`;
-        hudScores.appendChild(meta);
+        renderSlotScores(game.players, (_, idx) => idx === game.activeIndex);
       } else if (arcadeRun && game.config.mode === 'SOLO') {
         const lvl = Engine.getArcadeLevel(arcadeRun.level);
         const main = document.createElement('div');
@@ -743,13 +795,21 @@
       rafTimerId = root.requestAnimationFrame(tick);
     }
 
+    function activeStats() {
+      return game.config && game.config.mode === 'PASS_AND_PLAY'
+        ? game.players[game.activeIndex]
+        : game.p1;
+    }
+
     function showTurnHandoff() {
       game.phase = 'TURN_HANDOFF';
-      const isP1 = game.activePlayer === 'P1';
-      handoffCard.classList.toggle('modal-card--p1', isP1);
-      handoffCard.classList.toggle('modal-card--p2', !isP1);
-      handoffKicker.classList.toggle('modal-kicker--p2', !isP1);
-      handoffTitle.textContent = `${isP1 ? game.p1.name : game.p2.name}'s Turn`;
+      const active = activeStats();
+      const slot = (active.slot || 0) % 4;
+      const slotColor = `var(--slot-${slot})`;
+      handoffCard.style.setProperty('--slot-color', slotColor);
+      handoffTitle.textContent = '';
+      handoffTitle.appendChild(createSlotShapeSvg(slot, 'slot-shape slot-shape--modal'));
+      handoffTitle.appendChild(document.createTextNode(`${active.name}'s Turn`));
       overlayHandoff.hidden = false;
       updateScoresVisual();
       updateTargetVisual(false);
@@ -832,9 +892,9 @@
         nodes,
         targetQueue,
         targetNumber: firstTarget,
-        activePlayer: 'P1',
-        p1: Engine.createEmptyStats(config.player1Name),
-        p2: Engine.createEmptyStats('Player 2'),
+        activeIndex: 0,
+        p1: Engine.createEmptyStats(config.player1Name, 0),
+        players: [],
         findRecords: [],
         completedCount: 0,
         remainingMs: config.roundDurationMs,
@@ -866,21 +926,28 @@
         ? customConfig.boardSeed
         : BoardGenerator.normalizeSeed(seedRaw);
 
-      const p1Name = p1Input.value.trim() || 'Player 1';
-      const p2Name = p2Input.value.trim() || 'Player 2';
+      const names = [
+        p1Input.value.trim() || 'Player 1',
+        p2Input.value.trim() || 'Player 2',
+        p3Input.value.trim() || 'Player 3',
+        p4Input.value.trim() || 'Player 4'
+      ];
+      const passCount = settings.passAndPlayCount || 2;
       const config = customConfig || {
         maxNumber: settings.maxNumber,
         roundDurationMs: settings.timerSeconds * 1000,
         layout: settings.layout,
         mode: settings.mode,
         ruleMode: settings.ruleMode,
-        player1Name: p1Name,
-        player2Name: p2Name,
+        player1Name: names[0],
+        playerNames: names.slice(0, passCount),
         boardSeed
       };
 
-      settings.player1Name = config.player1Name;
-      settings.player2Name = config.player2Name;
+      settings.player1Name = names[0];
+      settings.player2Name = names[1];
+      settings.player3Name = names[2];
+      settings.player4Name = names[3];
       Storage.saveSettings(settings);
 
       if (config.mode === 'SOLO' && config.ruleMode === 'ARCADE') {
@@ -911,6 +978,9 @@
       const targetQueue = BoardGenerator.buildTargetQueue(config.maxNumber, config.boardSeed);
       const firstTarget = targetQueue.shift() || null;
 
+      const passPlayers = (config.playerNames || [names[0], names[1]]).map((n, idx) =>
+        Engine.createEmptyStats(n, idx)
+      );
       game = {
         config,
         phase: firstTarget !== null ? 'PLAYING' : 'COMPLETED',
@@ -918,9 +988,9 @@
         nodes,
         targetQueue,
         targetNumber: firstTarget,
-        activePlayer: 'P1',
-        p1: Engine.createEmptyStats(config.player1Name),
-        p2: Engine.createEmptyStats(config.player2Name),
+        activeIndex: 0,
+        p1: Engine.createEmptyStats(config.player1Name, 0),
+        players: passPlayers,
         findRecords: [],
         completedCount: 0,
         remainingMs: config.roundDurationMs,
@@ -956,7 +1026,7 @@
         const node = nodeByVal.get(claim.value);
         if (!node) return;
         if (claim.status === 'FOUND') {
-          node.status = 'FOUND_ONLINE';
+          node.status = 'FOUND_SLOT';
           node.ownerSlot = claim.slot || 0;
           records.push({
             number: claim.value,
@@ -976,9 +1046,9 @@
         nodes,
         targetQueue: [],
         targetNumber: msg.currentTarget !== undefined ? msg.currentTarget : null,
-        activePlayer: 'P1',
-        p1: Engine.createEmptyStats(currentDisplayName()),
-        p2: Engine.createEmptyStats('Player 2'),
+        activeIndex: 0,
+        p1: Engine.createEmptyStats(currentDisplayName(), 0),
+        players: [],
         findRecords: records,
         completedCount: msg.completedCount || 0,
         remainingMs: msg.remainingMs !== undefined ? msg.remainingMs : cfg.roundDurationMs,
@@ -1088,7 +1158,7 @@
         }
         const node = game.nodes.find((n) => n.value === msg.value);
         if (node) {
-          node.status = 'FOUND_ONLINE';
+          node.status = 'FOUND_SLOT';
           node.ownerSlot = msg.slot || 0;
         }
         online.players = msg.players || [];
@@ -1195,8 +1265,8 @@
         return;
       }
 
-      const player = game.activePlayer;
-      const stats = player === 'P1' ? game.p1 : game.p2;
+      const isPass = game.config.mode === 'PASS_AND_PLAY';
+      const stats = activeStats();
 
       if (value === game.targetNumber) {
         if (rafTimerId !== null) {
@@ -1204,18 +1274,26 @@
           rafTimerId = null;
         }
         const elapsed = Math.max(0, Math.round(game.config.roundDurationMs - game.remainingMs));
-        node.status = player === 'P1' ? 'FOUND_P1' : 'FOUND_P2';
+        if (isPass) {
+          node.status = 'FOUND_SLOT';
+          node.ownerSlot = stats.slot;
+          game.findRecords.push({ number: value, durationMs: elapsed, playerName: stats.name, slot: stats.slot });
+        } else {
+          node.status = 'FOUND_P1';
+          game.findRecords.push({ number: value, durationMs: elapsed, playerName: stats.name });
+        }
         stats.foundCount += 1;
         stats.streak += 1;
         if (stats.streak > stats.bestStreak) stats.bestStreak = stats.streak;
         stats.findDurationsMs.push(elapsed);
-        game.findRecords.push({ number: value, durationMs: elapsed, player });
         game.completedCount += 1;
 
         Audio.playCorrect(stats.streak);
         syncBoardVisual({
           wrongFlash: null,
-          correctBurst: { value, startTime: performance.now(), player }
+          correctBurst: isPass
+            ? { value, startTime: performance.now(), slot: stats.slot }
+            : { value, startTime: performance.now() }
         });
 
         if (arcadeRun && game.config.mode === 'SOLO') {
@@ -1254,7 +1332,7 @@
         if (game.config.mode === 'PASS_AND_PLAY') {
           game.phase = 'TURN_TRANSITION';
           transitionTimeoutId = root.setTimeout(() => {
-            game.activePlayer = game.activePlayer === 'P1' ? 'P2' : 'P1';
+            game.activeIndex = (game.activeIndex + 1) % game.players.length;
             showTurnHandoff();
           }, HANDOFF_BEAT_MS);
         } else {
@@ -1355,7 +1433,7 @@
       const node = game.nodes.find((n) => n.value === missedVal);
       if (node) node.status = 'MISSED_REVEALED';
 
-      const stats = game.activePlayer === 'P1' ? game.p1 : game.p2;
+      const stats = activeStats();
       stats.missedCount += 1;
       stats.streak = 0;
       game.completedCount += 1;
@@ -1389,7 +1467,7 @@
         syncBoardVisual({ timeoutReveal: false });
 
         if (game.config.mode === 'PASS_AND_PLAY') {
-          game.activePlayer = game.activePlayer === 'P1' ? 'P2' : 'P1';
+          game.activeIndex = (game.activeIndex + 1) % game.players.length;
           showTurnHandoff();
         } else {
           game.phase = 'PLAYING';
@@ -1419,7 +1497,10 @@
 
       renderResults();
       showScreen('RESULTS');
-      if (game.p1.foundCount + game.p2.foundCount > 0) {
+      const anyFound = game.config.mode === 'PASS_AND_PLAY'
+        ? game.players.some((p) => p.foundCount > 0)
+        : game.p1.foundCount > 0;
+      if (anyFound) {
         stopConfetti = NJ.launchConfetti(confettiCanvas);
       }
     }
@@ -1540,7 +1621,6 @@
         el('btn-copy-result-link').textContent = 'Share Seed';
         el('btn-home-results').textContent = 'Home';
 
-        const outcome = Engine.resolveOutcome(game.config.mode, game.p1, game.p2);
         if (arcadeRun && game.config.mode === 'SOLO') {
           const clearedCount = arcadeRun.wonAll ? Engine.ARCADE_LEVELS.length : arcadeRun.level - 1;
           titleEl.textContent = arcadeRun.wonAll ? 'Arcade Champion!' : `Game Over — Level ${arcadeRun.level}`;
@@ -1552,26 +1632,29 @@
               Object.assign({}, game.p1, { arcadeLevel: arcadeRun.level, arcadeScore: arcadeRun.score })
             )
           );
-        } else if (outcome.type === 'SOLO') {
+        } else if (game.config.mode === 'SOLO') {
           titleEl.textContent = 'Round Complete!';
           subEl.textContent = `${game.p1.name}: ${game.p1.foundCount} of ${game.nodes.length} found`;
           statsGrid.className = 'stats-grid';
           statsGrid.appendChild(buildStatCard(`${game.p1.name} — PERFORMANCE`, game.p1));
         } else {
-          statsGrid.className = 'stats-grid stats-grid--two';
+          const outcome = Engine.resolveMultiOutcome(game.players);
+          statsGrid.className = outcome.ranked.length > 1 ? 'stats-grid stats-grid--two' : 'stats-grid';
           if (outcome.type === 'WINNER') {
-            titleEl.textContent = `${outcome.name} Wins!`;
-            subEl.textContent = `${game.p1.foundCount} – ${game.p2.foundCount}`;
+            titleEl.textContent = `${outcome.winner.name} Wins!`;
             if (outcome.tieBreak) {
               tieEl.textContent = 'Tie broken by fastest average find time';
               tieEl.hidden = false;
             }
           } else {
             titleEl.textContent = "It's a Draw!";
-            subEl.textContent = `${game.p1.foundCount} – ${game.p2.foundCount}`;
           }
-          statsGrid.appendChild(buildStatCard(game.p1.name, game.p1));
-          statsGrid.appendChild(buildStatCard(game.p2.name, game.p2, 'stats-card--p2'));
+          subEl.textContent = outcome.ranked
+            .map((p, idx) => `#${idx + 1} ${p.name} (${p.foundCount})`)
+            .join(' · ');
+          outcome.ranked.forEach((p) => {
+            statsGrid.appendChild(buildStatCard(p.name, p, 'stats-card--online', p.slot));
+          });
         }
       }
 
@@ -1590,11 +1673,11 @@
             badge.style.setProperty('--slot-color', `var(--slot-${rec.slot % 4})`);
             badge.style.setProperty('--slot-soft', `var(--slot-${rec.slot % 4}-soft)`);
           } else {
-            badge.className = `num-badge ${rec.player === 'P2' ? 'num-badge--p2' : ''}`;
+            badge.className = 'num-badge';
           }
           badge.textContent = `#${rec.number}`;
           const name = document.createElement('span');
-          name.textContent = rec.playerName || (rec.player === 'P1' ? game.p1.name : game.p2.name);
+          name.textContent = rec.playerName || game.p1.name;
           name.className = 'helper-text';
           name.style.margin = '0';
           left.appendChild(badge);
@@ -1718,27 +1801,32 @@
       });
     });
 
-    p1Input.addEventListener('input', () => {
-      settings.player1Name = p1Input.value.trim() || 'Player 1';
-      Storage.saveSettings(settings);
-      if (online.connected && document.activeElement !== lobbyNameInput) {
-        lobbyNameInput.value = p1Input.value;
-      }
-    });
-    p1Input.addEventListener('blur', () => {
-      p1Input.value = currentDisplayName();
-      settings.player1Name = p1Input.value;
-      Storage.saveSettings(settings);
+    document.querySelectorAll('[data-pass-count]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        settings.passAndPlayCount = Number(btn.dataset.passCount);
+        Storage.saveSettings(settings);
+        syncHomeUI();
+      });
     });
 
-    p2Input.addEventListener('input', () => {
-      settings.player2Name = p2Input.value.trim() || 'Player 2';
-      Storage.saveSettings(settings);
-    });
-    p2Input.addEventListener('blur', () => {
-      p2Input.value = p2Input.value.trim() || 'Player 2';
-      settings.player2Name = p2Input.value;
-      Storage.saveSettings(settings);
+    [
+      [p1Input, 'player1Name', 'Player 1'],
+      [p2Input, 'player2Name', 'Player 2'],
+      [p3Input, 'player3Name', 'Player 3'],
+      [p4Input, 'player4Name', 'Player 4']
+    ].forEach(([inputEl, key, fallback], idx) => {
+      inputEl.addEventListener('input', () => {
+        settings[key] = inputEl.value.trim() || fallback;
+        Storage.saveSettings(settings);
+        if (idx === 0 && online.connected && document.activeElement !== lobbyNameInput) {
+          lobbyNameInput.value = inputEl.value;
+        }
+      });
+      inputEl.addEventListener('blur', () => {
+        inputEl.value = inputEl.value.trim() || fallback;
+        settings[key] = inputEl.value;
+        Storage.saveSettings(settings);
+      });
     });
 
     customTimerInput.addEventListener('input', () => {

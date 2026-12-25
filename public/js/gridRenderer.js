@@ -49,25 +49,23 @@
         if (!btn) continue;
         btn.classList.remove(
           'grid-cell--p1',
-          'grid-cell--p1-mp',
-          'grid-cell--p2',
           'grid-cell--online',
           'grid-cell--online-sq',
+          'grid-cell--online-tri',
+          'grid-cell--online-hex',
           'grid-cell--missed'
         );
         btn.style.removeProperty('--cell-accent');
         btn.style.removeProperty('--cell-soft');
         if (node.status === 'FOUND_P1') {
           btn.classList.add('grid-cell--p1');
-          if (lastMode === 'PASS_AND_PLAY') btn.classList.add('grid-cell--p1-mp');
           btn.disabled = true;
-        } else if (node.status === 'FOUND_P2') {
-          btn.classList.add('grid-cell--p2');
-          btn.disabled = true;
-        } else if (node.status === 'FOUND_ONLINE') {
+        } else if (node.status === 'FOUND_SLOT') {
           const slot = (node.ownerSlot || 0) % 4;
           btn.classList.add('grid-cell--online');
-          if (slot % 2 === 1) btn.classList.add('grid-cell--online-sq');
+          if (slot === 1) btn.classList.add('grid-cell--online-sq');
+          else if (slot === 2) btn.classList.add('grid-cell--online-tri');
+          else if (slot === 3) btn.classList.add('grid-cell--online-hex');
           btn.style.setProperty('--cell-accent', `var(--slot-${slot})`);
           btn.style.setProperty('--cell-soft', `var(--slot-${slot}-soft)`);
           btn.disabled = true;

@@ -3,8 +3,9 @@
   'use strict';
   const NJ = (root.NumberJumble = root.NumberJumble || {});
 
-  function createEmptyStats(name) {
+  function createEmptyStats(name, slot) {
     return {
+      slot: slot || 0,
       name: (name || 'Player').trim() || 'Player',
       foundCount: 0,
       missedCount: 0,
@@ -34,39 +35,18 @@
     return `${whole}.${frac}s`;
   }
 
-  function resolveOutcome(mode, p1, p2) {
-    if (mode === 'SOLO') {
-      return { type: 'SOLO', stats: p1 };
-    }
-    if (p1.foundCount > p2.foundCount) {
-      return { type: 'WINNER', player: 'P1', name: p1.name, tieBreak: false };
-    }
-    if (p2.foundCount > p1.foundCount) {
-      return { type: 'WINNER', player: 'P2', name: p2.name, tieBreak: false };
-    }
-    if (p1.foundCount === 0 && p2.foundCount === 0) {
-      return { type: 'DRAW' };
-    }
-    const avg1 = averageMs(p1);
-    const avg2 = averageMs(p2);
-    if (avg1 < avg2) {
-      return { type: 'WINNER', player: 'P1', name: p1.name, tieBreak: true };
-    }
-    if (avg2 < avg1) {
-      return { type: 'WINNER', player: 'P2', name: p2.name, tieBreak: true };
-    }
-    return { type: 'DRAW' };
-  }
-
-  function getSlowestFive(findRecords) {
-    return findRecords
-      .slice()
-      .sort((a, b) => b.durationMs - a.durationMs)
-      .slice(0, 5);
-  }
-
-  function resolveOnlineOutcome(players) {
-    const ranked = (players || []).slice().sort((a, b) => {
+  function resolveMultiOutcome(players) {
+    const ranked = (players || []).map((p) => ({
+      id: p.id,
+      slot: p.slot || 0,
+      name: p.name,
+      foundCount: p.foundCount,
+      missedCount: p.missedCount,
+      wrongTapCount: p.wrongTapCount,
+      bestStreak: p.bestStreak,
+      avgMs: p.avgMs !== undefined ? p.avgMs : averageMs(p),
+      fastestMs: p.fastestMs !== undefined ? p.fastestMs : fastestMs(p)
+    })).sort((a, b) => {
       if (b.foundCount !== a.foundCount) return b.foundCount - a.foundCount;
       if (a.foundCount > 0 && a.avgMs !== b.avgMs) return a.avgMs - b.avgMs;
       if (a.foundCount > 0 && a.fastestMs !== b.fastestMs) return a.fastestMs - b.fastestMs;
@@ -87,6 +67,13 @@
       return { type: 'WINNER', winner: first, tieBreak: true, ranked };
     }
     return { type: 'DRAW', ranked };
+  }
+
+  function getSlowestFive(findRecords) {
+    return findRecords
+      .slice()
+      .sort((a, b) => b.durationMs - a.durationMs)
+      .slice(0, 5);
   }
 
   const ARCADE_MAX_LIVES = 3;
@@ -119,8 +106,8 @@
     averageMs,
     fastestMs,
     formatSeconds,
-    resolveOutcome,
-    resolveOnlineOutcome,
+    resolveMultiOutcome,
+    resolveOnlineOutcome: resolveMultiOutcome,
     getSlowestFive
   };
 })(typeof window !== 'undefined' ? window : globalThis);

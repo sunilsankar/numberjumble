@@ -15,6 +15,9 @@
     themeMode: 'SYSTEM',
     player1Name: 'Player 1',
     player2Name: 'Player 2',
+    player3Name: 'Player 3',
+    player4Name: 'Player 4',
+    passAndPlayCount: 2,
     bestFoundSolo: 0,
     bestStreakSolo: 0,
     bestAvgFindMsSolo: 0,
@@ -30,6 +33,8 @@
       const merged = Object.assign({}, DEFAULT_SETTINGS, parsed);
       const timer = Number(merged.timerSeconds);
       merged.timerSeconds = Number.isFinite(timer) && timer >= 1 && timer <= 300 ? Math.round(timer) : 15;
+      const pCount = Number(merged.passAndPlayCount);
+      merged.passAndPlayCount = Number.isInteger(pCount) && pCount >= 2 && pCount <= 4 ? pCount : 2;
       if (merged.mode !== 'SOLO' && merged.mode !== 'PASS_AND_PLAY' && merged.mode !== 'ONLINE') {
         merged.mode = 'SOLO';
       }

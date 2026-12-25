@@ -38,8 +38,8 @@
   --slot-1-soft: #ffe4e6;
   --slot-2: #059669;
   --slot-2-soft: #d1fae5;
-  --slot-3: #d97706;
-  --slot-3-soft: #fef3c7;
+  --slot-3: #0284c7;
+  --slot-3-soft: #e0f2fe;
 
   --radius-sm: 10px;
   --radius-md: 16px;
@@ -84,8 +84,8 @@
     --slot-1-soft: rgba(244, 63, 94, 0.2);
     --slot-2: #34d399;
     --slot-2-soft: rgba(16, 185, 129, 0.2);
-    --slot-3: #fbbf24;
-    --slot-3-soft: rgba(245, 158, 11, 0.2);
+    --slot-3: #38bdf8;
+    --slot-3-soft: rgba(56, 189, 248, 0.2);
   }
 }
 
@@ -124,8 +124,8 @@
   --slot-1-soft: rgba(244, 63, 94, 0.2);
   --slot-2: #34d399;
   --slot-2-soft: rgba(16, 185, 129, 0.2);
-  --slot-3: #fbbf24;
-  --slot-3-soft: rgba(245, 158, 11, 0.2);
+  --slot-3: #38bdf8;
+  --slot-3-soft: rgba(56, 189, 248, 0.2);
 }
 
 *, *::before, *::after {
@@ -397,8 +397,7 @@ input:focus-visible {
   color: var(--text-muted);
 }
 
-.field label.label-p1 { color: var(--indigo); }
-.field label.label-p2 { color: var(--rose); }
+.field label.label-slot { color: var(--slot-color, var(--text-muted)); }
 
 .text-input {
   width: 100%;
@@ -505,6 +504,10 @@ input:focus-visible {
 }
 
 .player-chip--online {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
   border-color: var(--slot-color, var(--indigo));
   color: var(--slot-color, var(--indigo));
 }
@@ -514,18 +517,21 @@ input:focus-visible {
   transform: scale(1.03);
 }
 
-.grid-cell--online {
-  border-radius: 999px;
-  border-width: 2.5px;
-  border-color: var(--cell-accent, var(--indigo));
-  background: var(--cell-soft, var(--indigo-soft));
-  color: var(--cell-accent, var(--indigo));
-  transform: scale(0.94);
-  cursor: default;
+.slot-shape {
+  width: 0.9em;
+  height: 0.9em;
+  flex-shrink: 0;
+  color: var(--slot-color, currentColor);
 }
 
-.grid-cell--online-sq {
-  border-radius: 4px;
+.slot-shape--target {
+  width: 0.62em;
+  height: 0.62em;
+}
+
+.slot-shape--modal {
+  width: 0.85em;
+  height: 0.85em;
 }
 
 .stats-card--online {
@@ -804,21 +810,33 @@ input:focus-visible {
 }
 
 .target-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
   background: var(--indigo-soft);
   color: var(--indigo-text);
+  border: 2px solid transparent;
   border-radius: 14px;
-  padding: 2px 16px;
+  padding: 2px 14px;
   font-size: 1.95rem;
   font-weight: 900;
   line-height: 1.25;
   min-width: 68px;
   text-align: center;
-  transition: background 180ms ease, color 180ms ease;
+  transition: background 180ms ease, border-color 180ms ease, color 180ms ease;
+}
+
+.target-pill--slot {
+  background: var(--slot-soft, var(--indigo-soft));
+  color: var(--slot-color, var(--indigo));
+  border-color: var(--slot-color, var(--indigo));
 }
 
 .target-pill--missed {
   background: var(--amber-soft);
   color: var(--amber);
+  border-color: transparent;
 }
 
 .target-pill--pop {
@@ -869,19 +887,7 @@ input:focus-visible {
   white-space: nowrap;
 }
 
-.player-chip--p1.player-chip--active {
-  background: var(--indigo-soft);
-  border-color: var(--indigo);
-  color: var(--indigo);
-  transform: scale(1.04);
-}
-
-.player-chip--p2.player-chip--active {
-  background: var(--rose-soft);
-  border-color: var(--rose);
-  color: var(--rose);
-  transform: scale(1.04);
-}
+/* Removed legacy 2P-only chip active rules; multi-player chips use .player-chip--online */
 
 .hud__actions {
   display: flex;
@@ -1110,21 +1116,62 @@ input:focus-visible {
   cursor: default;
 }
 
-.grid-cell--p1-mp {
-  border-color: var(--indigo);
-  background: var(--indigo-soft);
-  color: var(--indigo);
-}
-
-/* Colorblind-safe distinct square shape for Player 2 */
-.grid-cell--p2 {
-  border-radius: 4px;
+.grid-cell--online {
+  border-radius: 999px;
   border-width: 2.5px;
-  border-color: var(--rose);
-  background: var(--rose-soft);
-  color: var(--rose);
+  border-color: var(--cell-accent, var(--indigo));
+  background: var(--cell-soft, var(--indigo-soft));
+  color: var(--cell-accent, var(--indigo));
+  font-weight: 900;
+  opacity: 1;
   transform: scale(0.94);
   cursor: default;
+}
+
+.grid-cell--online-sq {
+  border-radius: 3px;
+}
+
+.grid-cell--online-tri,
+.grid-cell--online-hex {
+  position: relative;
+  isolation: isolate;
+  border: none;
+  border-radius: 0;
+  background: var(--cell-accent, var(--indigo));
+  transform: scale(0.97);
+}
+
+.grid-cell--online-tri {
+  clip-path: polygon(50% 3%, 98% 96%, 2% 96%);
+  padding-top: 18%;
+}
+
+.grid-cell--online-hex {
+  clip-path: polygon(25% 4%, 75% 4%, 98% 50%, 75% 96%, 25% 96%, 2% 50%);
+}
+
+.grid-cell--online-tri::before,
+.grid-cell--online-hex::before,
+.grid-cell--online-tri::after,
+.grid-cell--online-hex::after {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  clip-path: inherit;
+  pointer-events: none;
+}
+
+.grid-cell--online-tri::before,
+.grid-cell--online-hex::before {
+  background: var(--surface);
+  z-index: -2;
+}
+
+.grid-cell--online-tri::after,
+.grid-cell--online-hex::after {
+  background: var(--cell-soft, var(--indigo-soft));
+  z-index: -1;
 }
 
 .grid-cell--missed {
@@ -1174,8 +1221,7 @@ input:focus-visible {
   gap: 12px;
 }
 
-.modal-card--p1 { border-color: var(--indigo); border-width: 3px; }
-.modal-card--p2 { border-color: var(--rose); border-width: 3px; }
+.modal-card--slot { border-color: var(--slot-color, var(--indigo)); border-width: 3px; }
 .modal-card--arcade { border-color: var(--emerald); border-width: 3px; }
 
 .arcade-bonus {
@@ -1202,12 +1248,17 @@ input:focus-visible {
   color: var(--indigo);
 }
 
-.modal-kicker--p2 { color: var(--rose); }
+.modal-kicker--slot { color: var(--slot-color, var(--indigo)); }
 
 .modal-title {
   margin: 0;
   font-size: 1.55rem;
   font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .modal-body {
@@ -1325,10 +1376,6 @@ input:focus-visible {
   gap: 8px;
 }
 
-.stats-card--p2 {
-  border-color: var(--rose);
-}
-
 .stats-card__title {
   font-size: 0.74rem;
   font-weight: 900;
@@ -1336,10 +1383,6 @@ input:focus-visible {
   text-transform: uppercase;
   color: var(--indigo);
   margin-bottom: 2px;
-}
-
-.stats-card--p2 .stats-card__title {
-  color: var(--rose);
 }
 
 .stat-row {
@@ -1392,11 +1435,6 @@ input:focus-visible {
   font-size: 0.9rem;
   background: var(--indigo-soft);
   color: var(--indigo);
-}
-
-.num-badge--p2 {
-  background: var(--rose-soft);
-  color: var(--rose);
 }
 
 .results-actions {

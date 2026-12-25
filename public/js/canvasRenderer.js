@@ -43,19 +43,16 @@
     function getPalette() {
       const styles = root.getComputedStyle(document.documentElement);
       const val = (name, fallback) => styles.getPropertyValue(name).trim() || fallback;
-      const isSolo = state.mode === 'SOLO';
-      const slotFallbacks = ['#4338ca', '#e11d48', '#059669', '#d97706'];
+      const slotFallbacks = ['#4338ca', '#e11d48', '#059669', '#0284c7'];
       return {
         surface: val('--surface', '#ffffff'),
         border: val('--border', '#e2e8f0'),
         text: val('--text', '#0f172a'),
         indigo: val('--indigo', '#4338ca'),
         emerald: val('--emerald', '#059669'),
-        rose: val('--rose', '#e11d48'),
         amber: val('--amber', '#d97706'),
         red: val('--red', '#ef4444'),
-        p1: isSolo ? val('--emerald', '#059669') : val('--indigo', '#4338ca'),
-        p2: val('--rose', '#e11d48'),
+        p1: val('--emerald', '#059669'),
         slots: slotFallbacks.map((fb, i) => val(`--slot-${i}`, fb))
       };
     }
@@ -141,6 +138,18 @@
         }
       }
       return { hit: best, x: tx, y: ty };
+    }
+
+    function drawPolygon(cx, cy, radius, sides, rotation) {
+      ctx.beginPath();
+      for (let i = 0; i < sides; i++) {
+        const angle = (rotation || 0) + (i * Math.PI * 2) / sides;
+        const px = cx + Math.cos(angle) * radius;
+        const py = cy + Math.sin(angle) * radius;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
     }
 
     function drawRoundedRect(x, y, w, h, r) {
@@ -240,7 +249,7 @@
         if (burstProg > 0 && state.correctBurst && state.correctBurst.value === node.value) {
           const burstColor = state.correctBurst.slot !== undefined
             ? pal.slots[state.correctBurst.slot % pal.slots.length]
-            : (state.correctBurst.player === 'P2' ? pal.p2 : pal.p1);
+            : pal.p1;
           ctx.beginPath();
           ctx.arc(x, y, markerRadius * (1 + burstProg * 1.1), 0, Math.PI * 2);
           ctx.strokeStyle = burstColor;
@@ -250,8 +259,8 @@
           ctx.globalAlpha = 1;
         }
 
-        const onlineSlot = node.ownerSlot || 0;
-        const onlineColor = pal.slots[onlineSlot % pal.slots.length];
+        const slotIdx = node.ownerSlot || 0;
+        const slotColor = pal.slots[slotIdx % pal.slots.length];
 
         if (node.status === 'FOUND_P1') {
           ctx.beginPath();
@@ -263,30 +272,26 @@
           ctx.lineWidth = 2.4;
           ctx.strokeStyle = pal.p1;
           ctx.stroke();
-        } else if (node.status === 'FOUND_P2') {
-          const half = markerRadius * 0.94;
-          drawRoundedRect(x - half, y - half, half * 2, half * 2, 6);
-          ctx.fillStyle = pal.p2;
-          ctx.globalAlpha = 0.14;
-          ctx.fill();
-          ctx.globalAlpha = 1;
-          ctx.lineWidth = 2.4;
-          ctx.strokeStyle = pal.p2;
-          ctx.stroke();
-        } else if (node.status === 'FOUND_ONLINE') {
-          if (onlineSlot % 2 === 1) {
+        } else if (node.status === 'FOUND_SLOT') {
+          const shape = slotIdx % 4;
+          if (shape === 1) {
             const half = markerRadius * 0.94;
             drawRoundedRect(x - half, y - half, half * 2, half * 2, 6);
+          } else if (shape === 2) {
+            // Upward triangle shifted down slightly so digits sit comfortably in the wide middle.
+            drawPolygon(x, y + markerRadius * 0.22, markerRadius * 1.56, 3, -Math.PI / 2);
+          } else if (shape === 3) {
+            drawPolygon(x, y, markerRadius * 1.14, 6, 0);
           } else {
             ctx.beginPath();
             ctx.arc(x, y, markerRadius, 0, Math.PI * 2);
           }
-          ctx.fillStyle = onlineColor;
-          ctx.globalAlpha = 0.16;
+          ctx.fillStyle = slotColor;
+          ctx.globalAlpha = 0.22;
           ctx.fill();
           ctx.globalAlpha = 1;
-          ctx.lineWidth = 2.4;
-          ctx.strokeStyle = onlineColor;
+          ctx.lineWidth = 2.6;
+          ctx.strokeStyle = slotColor;
           ctx.stroke();
         } else if (node.status === 'MISSED_REVEALED') {
           const r = markerRadius * (1.04 + 0.16 * pulsePhase);
@@ -308,10 +313,8 @@
           ctx.fillStyle = pal.red;
         } else if (node.status === 'FOUND_P1') {
           ctx.fillStyle = pal.p1;
-        } else if (node.status === 'FOUND_P2') {
-          ctx.fillStyle = pal.p2;
-        } else if (node.status === 'FOUND_ONLINE') {
-          ctx.fillStyle = onlineColor;
+        } else if (node.status === 'FOUND_SLOT') {
+          ctx.fillStyle = slotColor;
         } else if (node.status === 'MISSED_REVEALED') {
           ctx.fillStyle = pal.amber;
         } else {

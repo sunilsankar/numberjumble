@@ -51,8 +51,16 @@
           <span class="setup-label">Players</span>
           <div class="chip-row">
             <button type="button" class="chip" data-setting="mode" data-value="SOLO">Solo</button>
-            <button type="button" class="chip" data-setting="mode" data-value="PASS_AND_PLAY">Pass &amp; Play (2P)</button>
+            <button type="button" class="chip" data-setting="mode" data-value="PASS_AND_PLAY">Pass &amp; Play</button>
             <button type="button" class="chip" data-setting="mode" data-value="ONLINE">Online Room</button>
+          </div>
+          <div id="pass-count-wrap" class="setup-group" hidden>
+            <span class="setup-label">Players (2–4)</span>
+            <div class="chip-row">
+              <button type="button" class="chip chip--sm" data-pass-count="2">2 Players</button>
+              <button type="button" class="chip chip--sm" data-pass-count="3">3 Players</button>
+              <button type="button" class="chip chip--sm" data-pass-count="4">4 Players</button>
+            </div>
           </div>
           <div id="player-names-wrap" class="player-names-grid">
             <div class="field">
@@ -60,8 +68,16 @@
               <input id="player1-input" class="text-input" type="text" maxlength="18" value="Player 1" placeholder="Enter your name" />
             </div>
             <div id="player2-field" class="field" hidden>
-              <label for="player2-input" class="label-p2">Player 2 (Rose Square)</label>
+              <label for="player2-input" class="label-slot" style="--slot-color: var(--slot-1)">Player 2 (Rose Square)</label>
               <input id="player2-input" class="text-input" type="text" maxlength="18" value="Player 2" placeholder="Enter Player 2 name" />
+            </div>
+            <div id="player3-field" class="field" hidden>
+              <label for="player3-input" class="label-slot" style="--slot-color: var(--slot-2)">Player 3 (Emerald Triangle)</label>
+              <input id="player3-input" class="text-input" type="text" maxlength="18" value="Player 3" placeholder="Enter Player 3 name" />
+            </div>
+            <div id="player4-field" class="field" hidden>
+              <label for="player4-input" class="label-slot" style="--slot-color: var(--slot-3)">Player 4 (Sky Hexagon)</label>
+              <input id="player4-input" class="text-input" type="text" maxlength="18" value="Player 4" placeholder="Enter Player 4 name" />
             </div>
           </div>
           <div id="online-room-wrap" class="online-room-box" hidden>
@@ -245,8 +261,8 @@
 
   <!-- ================= OVERLAYS ================= -->
   <div id="overlay-handoff" class="overlay" hidden>
-    <div id="handoff-card" class="modal-card modal-card--p1" role="dialog" aria-modal="true" aria-labelledby="handoff-title">
-      <span id="handoff-kicker" class="modal-kicker">PASS THE DEVICE</span>
+    <div id="handoff-card" class="modal-card modal-card--slot" role="dialog" aria-modal="true" aria-labelledby="handoff-title">
+      <span id="handoff-kicker" class="modal-kicker modal-kicker--slot">PASS THE DEVICE</span>
       <h2 id="handoff-title" class="modal-title">Player 1's Turn</h2>
       <p class="modal-body">The board is masked and the clock stays paused until you tap ready.</p>
       <div class="modal-actions">
@@ -329,7 +345,7 @@
         <li><strong>No repeats:</strong> Numbers appear in random order until the entire range (1–30, 1–50, or 1–100) is finished.</li>
         <li><strong>Timeout reveal:</strong> Missing a number flashes a pulsing dashed amber ring for 1.2s so your eyes learn where it was hiding, then moves on.</li>
         <li><strong>Focus vs. Arcade:</strong> In Solo, <strong>Arcade</strong> runs 6 escalating levels (1–20 at 14s up to 1–100 at 6s) with 3 lives and -2s/-3s mis-tap penalties. In 2P/Online, mis-taps reset your streak and Arcade adds a 2s penalty.</li>
-        <li><strong>Pass &amp; Play:</strong> Take alternating turns on one device. Player 1 marks <strong>circles</strong> (Indigo) and Player 2 marks <strong>squares</strong> (Rose). Ties break by fastest average find time.</li>
+        <li><strong>Pass &amp; Play:</strong> 2–4 players take alternating turns on one device, each with a distinct color and shape (Indigo Circle, Rose Square, Emerald Triangle, Sky Hexagon). Ties break by fastest average find time.</li>
         <li><strong>Online Room:</strong> Share a room code or invite link so 2–4 players join a waiting room, mark Ready, and race simultaneously on the exact same board and target. First tap wins the number; Arcade adds a 2s tap cooldown on mis-taps.</li>
         <li><strong>Zoom &amp; Pan:</strong> On Scattered Field and Classic Circle, pinch or scroll to zoom up to 3.2×. Double-tap empty space or click <strong>Reset Zoom</strong> to zoom back out.</li>
       </ul>
