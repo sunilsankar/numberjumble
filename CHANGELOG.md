@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.0.0] - 2026-12-25
+### Added
+- **Online Teams (2v2):** 4-player team mode (`2` players per team) in Online Rooms where each team shares one color/shape (**Team Indigo Circle** vs **Team Rose Square**), balances rosters in the waiting room (`SetTeamMode` / `SetTeam`), tracks combined scores in the HUD, and ranks final match outcomes team-wise (`Engine.resolveTeamOutcome`) with teammate breakdowns.
+
 ## [1.2.0] - 2026-12-25
 ### Added
 - **4-Player Pass & Play & Slot Markers:** Expanded Pass & Play to 2–4 players with distinct slot colors and shapes (`Indigo Circle`, `Rose Square`, `Emerald Triangle`, `Sky Hexagon`) marked on found board numbers, the active `FIND` target pill, HUD score chips, and the turn handoff modal.
