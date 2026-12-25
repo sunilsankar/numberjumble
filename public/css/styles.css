@@ -550,6 +550,25 @@ input:focus-visible {
   color: var(--slot-color, var(--indigo));
 }
 
+.team-members-list {
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.team-member-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
 .num-badge--online {
   background: var(--slot-soft, var(--indigo-soft));
   color: var(--slot-color, var(--indigo));
@@ -641,6 +660,44 @@ input:focus-visible {
   color: var(--text-muted);
   font-weight: 600;
   opacity: 0.78;
+}
+
+.team-lobby-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px;
+}
+
+.team-lobby-card {
+  border: 1.5px solid var(--slot-color, var(--border));
+  border-radius: 14px;
+  padding: 10px;
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.team-lobby-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.team-lobby-card__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: var(--slot-color, var(--indigo));
+}
+
+.btn--xs {
+  padding: 4px 9px;
+  border-radius: 9px;
+  font-size: 0.74rem;
 }
 
 .lobby-status {

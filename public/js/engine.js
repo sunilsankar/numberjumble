@@ -35,6 +35,24 @@
     return `${whole}.${frac}s`;
   }
 
+  function pickRankedOutcome(ranked) {
+    if (!ranked.length || ranked[0].foundCount === 0) {
+      return { type: 'DRAW', ranked };
+    }
+    if (ranked.length === 1) {
+      return { type: 'WINNER', winner: ranked[0], tieBreak: false, ranked };
+    }
+    const first = ranked[0];
+    const second = ranked[1];
+    if (first.foundCount > second.foundCount) {
+      return { type: 'WINNER', winner: first, tieBreak: false, ranked };
+    }
+    if (first.avgMs < second.avgMs) {
+      return { type: 'WINNER', winner: first, tieBreak: true, ranked };
+    }
+    return { type: 'DRAW', ranked };
+  }
+
   function resolveMultiOutcome(players) {
     const ranked = (players || []).map((p) => ({
       id: p.id,
@@ -52,21 +70,45 @@
       if (a.foundCount > 0 && a.fastestMs !== b.fastestMs) return a.fastestMs - b.fastestMs;
       return a.slot - b.slot;
     });
-    if (!ranked.length || ranked[0].foundCount === 0) {
-      return { type: 'DRAW', ranked };
-    }
-    if (ranked.length === 1) {
-      return { type: 'WINNER', winner: ranked[0], tieBreak: false, ranked };
-    }
-    const first = ranked[0];
-    const second = ranked[1];
-    if (first.foundCount > second.foundCount) {
-      return { type: 'WINNER', winner: first, tieBreak: false, ranked };
-    }
-    if (first.avgMs < second.avgMs) {
-      return { type: 'WINNER', winner: first, tieBreak: true, ranked };
-    }
-    return { type: 'DRAW', ranked };
+    return pickRankedOutcome(ranked);
+  }
+
+  function teamName(teamIdx) {
+    return (teamIdx || 0) === 0 ? 'Team Indigo' : 'Team Rose';
+  }
+
+  function resolveTeamOutcome(players) {
+    const list = players || [];
+    const teams = [0, 1].map((teamIdx) => {
+      const members = list.filter((p) => (p.team || 0) === teamIdx);
+      const foundCount = members.reduce((sum, p) => sum + (p.foundCount || 0), 0);
+      const wrongTapCount = members.reduce((sum, p) => sum + (p.wrongTapCount || 0), 0);
+      const bestStreak = members.reduce((mx, p) => Math.max(mx, p.bestStreak || 0), 0);
+      const weightedMs = members.reduce((sum, p) => {
+        const avg = p.avgMs !== undefined ? p.avgMs : averageMs(p);
+        return sum + avg * (p.foundCount || 0);
+      }, 0);
+      const fastestList = members
+        .map((p) => (p.fastestMs !== undefined ? p.fastestMs : fastestMs(p)))
+        .filter((v) => v > 0);
+      return {
+        team: teamIdx,
+        slot: teamIdx,
+        name: teamName(teamIdx),
+        members,
+        foundCount,
+        wrongTapCount,
+        bestStreak,
+        avgMs: foundCount > 0 ? Math.round(weightedMs / foundCount) : 0,
+        fastestMs: fastestList.length ? Math.min.apply(null, fastestList) : 0
+      };
+    }).sort((a, b) => {
+      if (b.foundCount !== a.foundCount) return b.foundCount - a.foundCount;
+      if (a.foundCount > 0 && a.avgMs !== b.avgMs) return a.avgMs - b.avgMs;
+      if (a.foundCount > 0 && a.fastestMs !== b.fastestMs) return a.fastestMs - b.fastestMs;
+      return a.slot - b.slot;
+    });
+    return pickRankedOutcome(teams);
   }
 
   function getSlowestFive(findRecords) {
@@ -106,7 +148,9 @@
     averageMs,
     fastestMs,
     formatSeconds,
+    teamName,
     resolveMultiOutcome,
+    resolveTeamOutcome,
     resolveOnlineOutcome: resolveMultiOutcome,
     getSlowestFive
   };

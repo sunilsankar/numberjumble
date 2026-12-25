@@ -7,7 +7,7 @@ use tokio::sync::broadcast;
 
 use crate::protocol::{
     ARCADE_PENALTY_MS, ClaimRecord, ClaimStatus, ClientMessage, MAX_PEERS_PER_ROOM, MAX_ROOMS,
-    MatchConfig, PlayerSnapshot, RoomPhase, RuleMode, ServerMessage, TIMEOUT_REVEAL_MS,
+    MatchConfig, PlayerSnapshot, RoomPhase, RuleMode, ServerMessage, TEAM_SIZE, TIMEOUT_REVEAL_MS,
     is_valid_match_params, sanitize_player_name,
 };
 
@@ -28,6 +28,7 @@ pub struct OutboundMessage {
 struct PlayerState {
     id: u64,
     slot: usize,
+    team: usize,
     name: String,
     ready: bool,
     found_count: u16,
@@ -39,10 +40,11 @@ struct PlayerState {
 }
 
 impl PlayerState {
-    fn new(id: u64, slot: usize, ready: bool) -> Self {
+    fn new(id: u64, slot: usize, team: usize, ready: bool) -> Self {
         Self {
             id,
             slot,
+            team,
             name: format!("Player {}", slot + 1),
             ready,
             found_count: 0,
@@ -74,6 +76,7 @@ impl PlayerState {
         PlayerSnapshot {
             id: self.id,
             slot: self.slot,
+            team: self.team,
             name: self.name.clone(),
             ready: self.ready,
             found_count: self.found_count,
@@ -90,6 +93,7 @@ struct RoomEntry {
     tx: broadcast::Sender<OutboundMessage>,
     host_id: u64,
     max_players: usize,
+    team_mode: bool,
     phase: RoomPhase,
     players: Vec<PlayerState>,
     config: Option<MatchConfig>,
@@ -108,6 +112,7 @@ impl RoomEntry {
             tx,
             host_id,
             max_players: MAX_PEERS_PER_ROOM,
+            team_mode: false,
             phase: RoomPhase::Lobby,
             players: Vec::new(),
             config: None,
@@ -127,6 +132,36 @@ impl RoomEntry {
 
     fn player_snapshots(&self) -> Vec<PlayerSnapshot> {
         self.players.iter().map(PlayerState::snapshot).collect()
+    }
+
+    fn team_counts(&self) -> (usize, usize) {
+        let t0 = self.players.iter().filter(|p| p.team == 0).count();
+        let t1 = self.players.iter().filter(|p| p.team == 1).count();
+        (t0, t1)
+    }
+
+    fn balanced_next_team(&self) -> usize {
+        let (t0, t1) = self.team_counts();
+        if t0 <= t1 { 0 } else { 1 }
+    }
+
+    fn rebalance_teams(&mut self) {
+        for (idx, p) in self.players.iter_mut().enumerate() {
+            p.team = idx % 2;
+        }
+    }
+
+    fn broadcast_players_updated(&self) {
+        send_msg(
+            &self.tx,
+            OutboundTarget::All,
+            &ServerMessage::PlayersUpdated {
+                host_id: self.host_id,
+                max_players: self.max_players,
+                team_mode: self.team_mode,
+                players: self.player_snapshots(),
+            },
+        );
     }
 
     fn snapshot_message(&self, room_code: &str) -> ServerMessage {
@@ -153,6 +188,7 @@ impl RoomEntry {
             room_code: room_code.to_string(),
             host_id: self.host_id,
             max_players: self.max_players,
+            team_mode: self.team_mode,
             phase: self.phase,
             players: self.player_snapshots(),
             config: self.config.clone(),
@@ -226,7 +262,8 @@ impl RoomRegistry {
         };
 
         let is_first = entry.players.is_empty();
-        entry.players.push(PlayerState::new(conn_id, slot, is_first));
+        let team = entry.balanced_next_team();
+        entry.players.push(PlayerState::new(conn_id, slot, team, is_first));
         entry.players.sort_by_key(|p| p.slot);
         if is_first {
             entry.host_id = conn_id;
@@ -235,15 +272,7 @@ impl RoomRegistry {
         let rx = entry.tx.subscribe();
         let snapshot = entry.snapshot_message(room_code);
         send_msg(&entry.tx, OutboundTarget::Only(conn_id), &snapshot);
-        send_msg(
-            &entry.tx,
-            OutboundTarget::All,
-            &ServerMessage::PlayersUpdated {
-                host_id: entry.host_id,
-                max_players: entry.max_players,
-                players: entry.player_snapshots(),
-            },
-        );
+        entry.broadcast_players_updated();
 
         Ok(RoomJoin { conn_id, slot, rx })
     }
@@ -271,15 +300,7 @@ impl RoomRegistry {
                 }
             }
         }
-        send_msg(
-            &entry.tx,
-            OutboundTarget::All,
-            &ServerMessage::PlayersUpdated {
-                host_id: entry.host_id,
-                max_players: entry.max_players,
-                players: entry.player_snapshots(),
-            },
-        );
+        entry.broadcast_players_updated();
         remaining
     }
 
@@ -290,12 +311,17 @@ impl RoomRegistry {
             ClientMessage::SetMaxPlayers { max_players } => {
                 self.handle_set_max_players(room_code, conn_id, max_players)
             }
+            ClientMessage::SetTeamMode { team_mode } => {
+                self.handle_set_team_mode(room_code, conn_id, team_mode)
+            }
+            ClientMessage::SetTeam { team } => self.handle_set_team(room_code, conn_id, team),
             ClientMessage::StartMatch {
                 max_number,
                 round_duration_ms,
                 layout,
                 rule_mode,
                 board_seed,
+                team_mode,
             } => self.handle_start_match(
                 room_code,
                 conn_id,
@@ -305,6 +331,7 @@ impl RoomRegistry {
                     layout,
                     rule_mode,
                     board_seed: if board_seed == 0 { 1 } else { board_seed },
+                    team_mode,
                 },
             ),
             ClientMessage::ClaimNumber { value } => {
@@ -321,15 +348,7 @@ impl RoomRegistry {
         };
         if let Some(player) = entry.players.iter_mut().find(|p| p.id == conn_id) {
             player.name = sanitize_player_name(&raw_name, player.slot);
-            send_msg(
-                &entry.tx,
-                OutboundTarget::All,
-                &ServerMessage::PlayersUpdated {
-                    host_id: entry.host_id,
-                    max_players: entry.max_players,
-                    players: entry.player_snapshots(),
-                },
-            );
+            entry.broadcast_players_updated();
         }
     }
 
@@ -344,15 +363,7 @@ impl RoomRegistry {
         let host_id = entry.host_id;
         if let Some(player) = entry.players.iter_mut().find(|p| p.id == conn_id) {
             player.ready = if conn_id == host_id { true } else { ready };
-            send_msg(
-                &entry.tx,
-                OutboundTarget::All,
-                &ServerMessage::PlayersUpdated {
-                    host_id: entry.host_id,
-                    max_players: entry.max_players,
-                    players: entry.player_snapshots(),
-                },
-            );
+            entry.broadcast_players_updated();
         }
     }
 
@@ -362,6 +373,16 @@ impl RoomRegistry {
             return;
         };
         if entry.host_id != conn_id || entry.phase != RoomPhase::Lobby {
+            return;
+        }
+        if entry.team_mode && max_players != MAX_PEERS_PER_ROOM {
+            send_msg(
+                &entry.tx,
+                OutboundTarget::Only(conn_id),
+                &ServerMessage::ErrorMessage {
+                    message: "Teams (2v2) requires 4 players.".to_string(),
+                },
+            );
             return;
         }
         if !(2..=MAX_PEERS_PER_ROOM).contains(&max_players) {
@@ -378,15 +399,53 @@ impl RoomRegistry {
             return;
         }
         entry.max_players = max_players;
-        send_msg(
-            &entry.tx,
-            OutboundTarget::All,
-            &ServerMessage::PlayersUpdated {
-                host_id: entry.host_id,
-                max_players: entry.max_players,
-                players: entry.player_snapshots(),
-            },
-        );
+        entry.broadcast_players_updated();
+    }
+
+    fn handle_set_team_mode(&self, room_code: &str, conn_id: u64, team_mode: bool) {
+        let mut guard = self.rooms.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(entry) = guard.get_mut(room_code) else {
+            return;
+        };
+        if entry.host_id != conn_id || entry.phase != RoomPhase::Lobby {
+            return;
+        }
+        entry.team_mode = team_mode;
+        if team_mode {
+            entry.max_players = MAX_PEERS_PER_ROOM;
+            entry.rebalance_teams();
+        }
+        entry.broadcast_players_updated();
+    }
+
+    fn handle_set_team(&self, room_code: &str, conn_id: u64, team: usize) {
+        let mut guard = self.rooms.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(entry) = guard.get_mut(room_code) else {
+            return;
+        };
+        if entry.phase != RoomPhase::Lobby || !entry.team_mode || team > 1 {
+            return;
+        }
+        let Some(idx) = entry.players.iter().position(|p| p.id == conn_id) else {
+            return;
+        };
+        if entry.players[idx].team == team {
+            return;
+        }
+        let (t0, t1) = entry.team_counts();
+        let target_count = if team == 0 { t0 } else { t1 };
+        if target_count >= TEAM_SIZE {
+            send_msg(
+                &entry.tx,
+                OutboundTarget::Only(conn_id),
+                &ServerMessage::ErrorMessage {
+                    message: format!("Team {} is already full (2/2).", team + 1),
+                },
+            );
+            return;
+        }
+        entry.players[idx].team = team;
+        entry.broadcast_players_updated();
     }
 
     fn handle_return_lobby(&self, room_code: &str, conn_id: u64) {
@@ -450,15 +509,33 @@ impl RoomRegistry {
             if entry.phase != RoomPhase::Lobby && entry.phase != RoomPhase::Finished {
                 return;
             }
-            if entry.players.len() < 2 {
+            let min_required = if entry.team_mode { MAX_PEERS_PER_ROOM } else { 2 };
+            if entry.players.len() < min_required {
                 send_msg(
                     &entry.tx,
                     OutboundTarget::Only(conn_id),
                     &ServerMessage::ErrorMessage {
-                        message: "Waiting for at least 2 players to join.".to_string(),
+                        message: if entry.team_mode {
+                            "Teams (2v2) requires 4 players to start.".to_string()
+                        } else {
+                            "Waiting for at least 2 players to join.".to_string()
+                        },
                     },
                 );
                 return;
+            }
+            if entry.team_mode {
+                let (t0, t1) = entry.team_counts();
+                if t0 != TEAM_SIZE || t1 != TEAM_SIZE {
+                    send_msg(
+                        &entry.tx,
+                        OutboundTarget::Only(conn_id),
+                        &ServerMessage::ErrorMessage {
+                            message: "Each team must have 2 players.".to_string(),
+                        },
+                    );
+                    return;
+                }
             }
             if !entry.players.iter().all(|p| p.id == entry.host_id || p.ready) {
                 send_msg(
@@ -479,7 +556,9 @@ impl RoomRegistry {
             let first_target = queue.pop_front();
             let round_duration_ms = config.round_duration_ms;
 
-            entry.config = Some(config);
+            let mut effective_config = config;
+            effective_config.team_mode = entry.team_mode;
+            entry.config = Some(effective_config);
             entry.target_queue = queue;
             entry.current_target = first_target;
             entry.claims.clear();
@@ -545,7 +624,7 @@ impl RoomRegistry {
                     .map(|t| (t.elapsed().as_millis() as u32).min(config.round_duration_ms))
                     .unwrap_or(0);
 
-                let (player_name, slot) = {
+                let (player_name, claim_slot) = {
                     let p = &mut entry.players[player_idx];
                     p.found_count += 1;
                     p.streak += 1;
@@ -553,7 +632,8 @@ impl RoomRegistry {
                         p.best_streak = p.streak;
                     }
                     p.durations_ms.push(elapsed_ms);
-                    (p.name.clone(), p.slot)
+                    let visual_slot = if config.team_mode { p.team } else { p.slot };
+                    (p.name.clone(), visual_slot)
                 };
 
                 entry.claimed_values.insert(value);
@@ -562,7 +642,7 @@ impl RoomRegistry {
                     status: ClaimStatus::Found,
                     player_id: Some(conn_id),
                     player_name: Some(player_name.clone()),
-                    slot: Some(slot),
+                    slot: Some(claim_slot),
                     duration_ms: elapsed_ms,
                 });
                 entry.completed_count += 1;
@@ -584,7 +664,7 @@ impl RoomRegistry {
                     value,
                     player_id: conn_id,
                     player_name,
-                    slot,
+                    slot: claim_slot,
                     elapsed_ms,
                     next_target,
                     round_duration_ms: config.round_duration_ms,
@@ -855,6 +935,7 @@ mod tests {
                 layout: BoardLayout::ScatteredField,
                 rule_mode: RuleMode::Arcade,
                 board_seed: 42,
+                team_mode: false,
             },
         );
 
@@ -901,6 +982,7 @@ mod tests {
                 layout: BoardLayout::ShuffledGrid,
                 rule_mode: RuleMode::Focus,
                 board_seed: 7,
+                team_mode: false,
             },
         );
         assert_eq!(reg.rooms.lock().unwrap().get("TIME1").unwrap().phase, RoomPhase::Lobby);
@@ -915,6 +997,7 @@ mod tests {
                 layout: BoardLayout::ShuffledGrid,
                 rule_mode: RuleMode::Focus,
                 board_seed: 7,
+                team_mode: false,
             },
         );
 
@@ -966,5 +1049,75 @@ mod tests {
         let mut sorted: Vec<u16> = q1.into_iter().collect();
         sorted.sort();
         assert_eq!(sorted, (1..=10).collect::<Vec<_>>());
+    }
+
+    #[tokio::test]
+    async fn team_mode_requires_four_balanced_players_and_uses_team_slot_colors() {
+        let reg = RoomRegistry::new();
+        let j1 = reg.join_with_mode("TEAM1", JoinMode::Create).ok().expect("p1");
+        let j2 = reg.join_with_mode("TEAM1", JoinMode::Join).ok().expect("p2");
+        let j3 = reg.join_with_mode("TEAM1", JoinMode::Join).ok().expect("p3");
+
+        reg.handle_client_message("TEAM1", j1.conn_id, ClientMessage::SetTeamMode { team_mode: true });
+        reg.handle_client_message("TEAM1", j2.conn_id, ClientMessage::SetReady { ready: true });
+        reg.handle_client_message("TEAM1", j3.conn_id, ClientMessage::SetReady { ready: true });
+
+        // Cannot start with only 3 players when team mode is active.
+        reg.handle_client_message(
+            "TEAM1",
+            j1.conn_id,
+            ClientMessage::StartMatch {
+                max_number: 4,
+                round_duration_ms: 15_000,
+                layout: BoardLayout::ScatteredField,
+                rule_mode: RuleMode::Focus,
+                board_seed: 99,
+                team_mode: true,
+            },
+        );
+        assert_eq!(reg.rooms.lock().unwrap().get("TEAM1").unwrap().phase, RoomPhase::Lobby);
+
+        let j4 = reg.join_with_mode("TEAM1", JoinMode::Join).ok().expect("p4");
+        reg.handle_client_message("TEAM1", j4.conn_id, ClientMessage::SetReady { ready: true });
+
+        // Team 0 already has 2 players (j1, j3), so j2 attempting to join Team 0 is rejected.
+        reg.handle_client_message("TEAM1", j2.conn_id, ClientMessage::SetTeam { team: 0 });
+        {
+            let guard = reg.rooms.lock().unwrap();
+            let room = guard.get("TEAM1").unwrap();
+            assert_eq!(room.team_counts(), (2, 2));
+            assert_eq!(room.players.iter().find(|p| p.id == j2.conn_id).unwrap().team, 1);
+        }
+
+        reg.handle_client_message(
+            "TEAM1",
+            j1.conn_id,
+            ClientMessage::StartMatch {
+                max_number: 4,
+                round_duration_ms: 15_000,
+                layout: BoardLayout::ScatteredField,
+                rule_mode: RuleMode::Focus,
+                board_seed: 99,
+                team_mode: true,
+            },
+        );
+
+        let (t1, t2) = {
+            let guard = reg.rooms.lock().unwrap();
+            let room = guard.get("TEAM1").unwrap();
+            assert_eq!(room.phase, RoomPhase::Playing);
+            (room.current_target.unwrap(), room.target_queue[0])
+        };
+
+        // Player in slot 2 (Team 0) and player in slot 3 (Team 1) claim numbers:
+        // their ClaimRecord slots should be team IDs 0 and 1 respectively.
+        reg.handle_client_message("TEAM1", j3.conn_id, ClientMessage::ClaimNumber { value: t1 });
+        reg.handle_client_message("TEAM1", j4.conn_id, ClientMessage::ClaimNumber { value: t2 });
+
+        let guard = reg.rooms.lock().unwrap();
+        let room = guard.get("TEAM1").unwrap();
+        assert_eq!(room.claims.len(), 2);
+        assert_eq!(room.claims[0].slot, Some(0));
+        assert_eq!(room.claims[1].slot, Some(1));
     }
 }

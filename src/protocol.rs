@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 
 pub const MAX_ROOMS: usize = 1000;
 pub const MAX_PEERS_PER_ROOM: usize = 4;
+pub const TEAM_SIZE: usize = 2;
 pub const MAX_WS_MESSAGE_BYTES: usize = 16 * 1024;
 pub const TIMEOUT_REVEAL_MS: u64 = 1200;
 pub const ARCADE_PENALTY_MS: u32 = 2000;
@@ -58,6 +59,8 @@ pub struct MatchConfig {
     pub layout: BoardLayout,
     pub rule_mode: RuleMode,
     pub board_seed: u32,
+    #[serde(default)]
+    pub team_mode: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -65,6 +68,8 @@ pub struct MatchConfig {
 pub struct PlayerSnapshot {
     pub id: u64,
     pub slot: usize,
+    #[serde(default)]
+    pub team: usize,
     pub name: String,
     pub ready: bool,
     pub found_count: u16,
@@ -97,12 +102,18 @@ pub enum ClientMessage {
     #[serde(rename_all = "camelCase")]
     SetMaxPlayers { max_players: usize },
     #[serde(rename_all = "camelCase")]
+    SetTeamMode { team_mode: bool },
+    #[serde(rename_all = "camelCase")]
+    SetTeam { team: usize },
+    #[serde(rename_all = "camelCase")]
     StartMatch {
         max_number: u16,
         round_duration_ms: u32,
         layout: BoardLayout,
         rule_mode: RuleMode,
         board_seed: u32,
+        #[serde(default)]
+        team_mode: bool,
     },
     #[serde(rename_all = "camelCase")]
     ClaimNumber { value: u16 },
@@ -124,6 +135,7 @@ pub enum ServerMessage {
         room_code: String,
         host_id: u64,
         max_players: usize,
+        team_mode: bool,
         phase: RoomPhase,
         players: Vec<PlayerSnapshot>,
         config: Option<MatchConfig>,
@@ -175,6 +187,7 @@ pub enum ServerMessage {
     PlayersUpdated {
         host_id: u64,
         max_players: usize,
+        team_mode: bool,
         players: Vec<PlayerSnapshot>,
     },
     #[serde(rename_all = "camelCase")]
@@ -251,11 +264,21 @@ mod tests {
                 layout,
                 rule_mode: RuleMode::Arcade,
                 board_seed: 12345,
+                team_mode: true,
             };
             let json = serde_json::to_string(&msg).expect("serialize");
             assert!(json.contains(wire));
+            assert!(json.contains("\"teamMode\":true"));
             let parsed: ClientMessage = serde_json::from_str(&json).expect("deserialize");
             assert_eq!(parsed, msg);
+        }
+        for extra in [
+            ClientMessage::SetTeamMode { team_mode: true },
+            ClientMessage::SetTeam { team: 1 },
+        ] {
+            let json = serde_json::to_string(&extra).expect("serialize");
+            let parsed: ClientMessage = serde_json::from_str(&json).expect("deserialize");
+            assert_eq!(parsed, extra);
         }
     }
 

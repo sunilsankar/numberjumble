@@ -87,13 +87,20 @@
             </div>
 
             <div id="online-create-box" class="setup-group">
-              <span class="setup-label">Max Players</span>
+              <span class="setup-label">Room Mode</span>
               <div class="chip-row">
-                <button type="button" class="chip chip--sm" data-create-size="2">2 Players</button>
-                <button type="button" class="chip chip--sm" data-create-size="3">3 Players</button>
-                <button type="button" class="chip chip--sm" data-create-size="4">4 Players</button>
+                <button type="button" class="chip chip--sm" data-create-team="false">Free-for-All</button>
+                <button type="button" class="chip chip--sm" data-create-team="true">Teams (2v2)</button>
               </div>
-              <p class="helper-text">Creates a waiting room and generates a shareable room code.</p>
+              <div id="online-create-size-group" class="setup-group">
+                <span class="setup-label">Max Players</span>
+                <div class="chip-row">
+                  <button type="button" class="chip chip--sm" data-create-size="2">2 Players</button>
+                  <button type="button" class="chip chip--sm" data-create-size="3">3 Players</button>
+                  <button type="button" class="chip chip--sm" data-create-size="4">4 Players</button>
+                </div>
+              </div>
+              <p id="online-create-helper" class="helper-text">Creates a waiting room and generates a shareable room code.</p>
             </div>
 
             <div id="online-join-box" class="field" hidden>
@@ -313,6 +320,14 @@
         <input id="lobby-name-input" class="text-input" type="text" maxlength="18" placeholder="Enter your name" />
       </div>
 
+      <div id="lobby-format-wrap" class="setup-group" hidden>
+        <span class="setup-label">Room Mode</span>
+        <div class="chip-row">
+          <button type="button" class="chip chip--sm" data-lobby-team="false">Free-for-All</button>
+          <button type="button" class="chip chip--sm" data-lobby-team="true">Teams (2v2)</button>
+        </div>
+      </div>
+
       <div id="lobby-size-wrap" class="setup-group" hidden>
         <span class="setup-label">Max Players in Room</span>
         <div class="chip-row">
@@ -349,7 +364,7 @@
         <li><strong>Timeout reveal:</strong> Missing a number flashes a pulsing dashed amber ring for 1.2s so your eyes learn where it was hiding, then moves on.</li>
         <li><strong>Focus vs. Arcade:</strong> In Solo, <strong>Arcade</strong> runs 6 escalating levels (1–20 at 14s up to 1–100 at 6s) with 3 lives and -2s/-3s mis-tap penalties. In 2P/Online, mis-taps reset your streak and Arcade adds a 2s penalty.</li>
         <li><strong>Pass &amp; Play:</strong> 2–4 players take alternating turns on one device, each with a distinct color and shape (Indigo Circle, Rose Square, Emerald Triangle, Sky Hexagon). Ties break by fastest average find time.</li>
-        <li><strong>Online Room:</strong> Share a room code or invite link so 2–4 players join a waiting room, mark Ready, and race simultaneously on the exact same board and target. First tap wins the number; Arcade adds a 2s tap cooldown on mis-taps.</li>
+        <li><strong>Online Room:</strong> Share a room code or invite link so 2–4 players join a waiting room, pick Free-for-All or Teams (2v2, where each 2-player team shares a color and team score), mark Ready, and race simultaneously. First tap wins the number; Arcade adds a 2s tap cooldown on mis-taps.</li>
         <li><strong>Zoom &amp; Pan:</strong> On Scattered Field, Honeycomb Grid, Number Islands, Chaos Jumble, and Classic Circle, pinch or scroll to zoom up to 3.2×. Double-tap empty space or click <strong>Reset Zoom</strong> to zoom back out.</li>
       </ul>
       <div class="modal-actions">
