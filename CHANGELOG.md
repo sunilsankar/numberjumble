@@ -1,8 +1,11 @@
 # Changelog
 
-## [2.0.0] - 2026-12-25
+## [2.0.0] - 2026-12-26
 ### Added
 - **Online Teams (2v2):** 4-player team mode (`2` players per team) in Online Rooms where each team shares one color/shape (**Team Indigo Circle** vs **Team Rose Square**), balances rosters in the waiting room (`SetTeamMode` / `SetTeam`), tracks combined scores in the HUD, and ranks final match outcomes team-wise (`Engine.resolveTeamOutcome`) with teammate breakdowns.
+
+### Fixed
+- Fixed `.chip--active` specificity (`0,2,0`) so selected chips (**Free-for-All**, **Teams (2v2)**, and all setting buttons) stay highlighted when hovered or tapped, and brightened dark-mode `--indigo-soft` contrast.
 
 ## [1.2.0] - 2026-12-25
 ### Added

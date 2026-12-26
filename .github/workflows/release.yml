@@ -81,7 +81,33 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "$GITHUB_REF_NAME" artifacts/* \
-            --title "Number Jumble $GITHUB_REF_NAME" \
-            --verify-tag \
-            --generate-notes
+          ver="${GITHUB_REF_NAME#v}"
+          awk -v v="$ver" '
+            /^## \[/ {
+              if (in_sec) exit
+              if (index($0, "## [" v "]") == 1) { in_sec = 1; next }
+            }
+            in_sec { print }
+          ' CHANGELOG.md > release_notes.md
+
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" artifacts/* --clobber
+            if [ -s release_notes.md ]; then
+              gh release edit "$GITHUB_REF_NAME" \
+                --title "Number Jumble $GITHUB_REF_NAME" \
+                --notes-file release_notes.md
+            else
+              gh release edit "$GITHUB_REF_NAME" \
+                --title "Number Jumble $GITHUB_REF_NAME"
+            fi
+          elif [ -s release_notes.md ]; then
+            gh release create "$GITHUB_REF_NAME" artifacts/* \
+              --title "Number Jumble $GITHUB_REF_NAME" \
+              --verify-tag \
+              --notes-file release_notes.md
+          else
+            gh release create "$GITHUB_REF_NAME" artifacts/* \
+              --title "Number Jumble $GITHUB_REF_NAME" \
+              --verify-tag \
+              --generate-notes
+          fi
