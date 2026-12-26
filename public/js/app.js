@@ -172,6 +172,8 @@
     const btnPlayNew = el('btn-play-new');
     const btnRematch = el('btn-rematch');
     const btnResultsLobby = el('btn-results-lobby');
+    const btnResultsBackLabel = el('btn-results-back-label');
+    const btnResultsHomeLabel = el('btn-results-home-label');
     const resultsWaitingNote = el('results-waiting-note');
 
     const modalHowto = el('modal-howto');
@@ -1747,9 +1749,10 @@
         btnPlayNew.hidden = !host;
         btnRematch.hidden = !host;
         btnResultsLobby.hidden = !host;
+        btnResultsBackLabel.textContent = 'Room Lobby';
         resultsWaitingNote.hidden = host;
         el('btn-copy-result-link').textContent = 'Share Room';
-        el('btn-home-results').textContent = 'Leave Room';
+        btnResultsHomeLabel.textContent = 'Leave Room';
 
         statsGrid.className = outcome.ranked.length > 1 ? 'stats-grid stats-grid--two' : 'stats-grid';
         if (outcome.type === 'WINNER') {
@@ -1778,10 +1781,11 @@
       } else {
         btnPlayNew.hidden = false;
         btnRematch.hidden = false;
-        btnResultsLobby.hidden = true;
+        btnResultsLobby.hidden = false;
+        btnResultsBackLabel.textContent = 'Back';
         resultsWaitingNote.hidden = true;
         el('btn-copy-result-link').textContent = 'Share Seed';
-        el('btn-home-results').textContent = 'Home';
+        btnResultsHomeLabel.textContent = 'Home';
 
         if (arcadeRun && game.config.mode === 'SOLO') {
           const clearedCount = arcadeRun.wonAll ? Engine.ARCADE_LEVELS.length : arcadeRun.level - 1;
@@ -2172,6 +2176,13 @@
       overlayArcadeLevel.hidden = true;
       startArcadeLevel(arcadeRun.level + 1);
     });
+    el('btn-back-game').addEventListener('click', () => {
+      if (online.connected && isOnlineHost()) {
+        onlineClient.send({ type: 'ReturnLobby' });
+        return;
+      }
+      quitToHome();
+    });
     el('btn-home-game').addEventListener('click', quitToHome);
     el('btn-pause-home').addEventListener('click', quitToHome);
     el('btn-zoom-reset').addEventListener('click', () => canvasRenderer.resetZoom());
@@ -2201,8 +2212,12 @@
       restartCurrentMatch();
     });
     btnResultsLobby.addEventListener('click', () => {
-      if (isOnlineHost()) {
-        onlineClient.send({ type: 'ReturnLobby' });
+      if (game.config && game.config.mode === 'ONLINE') {
+        if (isOnlineHost()) {
+          onlineClient.send({ type: 'ReturnLobby' });
+        }
+      } else {
+        quitToHome();
       }
     });
     el('btn-copy-result-link').addEventListener('click', () => {

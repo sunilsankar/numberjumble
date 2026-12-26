@@ -206,9 +206,6 @@
           <button id="btn-pause" class="icon-btn icon-btn--sm" type="button" title="Pause (Space / Esc)" aria-label="Pause">
             <svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
           </button>
-          <button id="btn-home-game" class="icon-btn icon-btn--sm" type="button" title="Home" aria-label="Quit to Home">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
-          </button>
         </div>
       </div>
 
@@ -218,6 +215,17 @@
         </div>
         <span id="penalty-badge" class="penalty-badge">-2s</span>
         <span id="timer-text" class="timer-text tnum">15.0s</span>
+      </div>
+
+      <div class="hud__nav nav-pair">
+        <button id="btn-back-game" type="button" class="btn btn--back" title="Back" aria-label="Back">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+          <span>Back</span>
+        </button>
+        <button id="btn-home-game" type="button" class="btn btn--home" title="Home" aria-label="Quit to Home">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+          <span>Home</span>
+        </button>
       </div>
 
       <p class="hud__shortcuts">
@@ -262,8 +270,16 @@
         <div class="results-actions__row">
           <button id="btn-rematch" type="button" class="btn btn--outline">Rematch</button>
           <button id="btn-copy-result-link" type="button" class="btn btn--outline">Share Seed</button>
-          <button id="btn-results-lobby" type="button" class="btn btn--outline" hidden>Room Lobby</button>
-          <button id="btn-home-results" type="button" class="btn btn--outline btn--span-sm">Home</button>
+        </div>
+        <div class="nav-pair">
+          <button id="btn-results-lobby" type="button" class="btn btn--back btn--nav-lg">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+            <span id="btn-results-back-label">Back</span>
+          </button>
+          <button id="btn-home-results" type="button" class="btn btn--home btn--nav-lg">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+            <span id="btn-results-home-label">Home</span>
+          </button>
         </div>
       </div>
     </div>
@@ -288,7 +304,10 @@
       <div class="modal-actions">
         <button id="btn-resume" type="button" class="btn btn--primary btn--full">Resume</button>
         <button id="btn-restart-same" type="button" class="btn btn--outline btn--full">Restart Same Board</button>
-        <button id="btn-pause-home" type="button" class="btn btn--outline btn--full">Quit to Home</button>
+        <button id="btn-pause-home" type="button" class="btn btn--home btn--nav-lg btn--full">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+          <span>Home</span>
+        </button>
       </div>
     </div>
   </div>
@@ -349,8 +368,16 @@
       <div class="modal-actions">
         <button id="lobby-btn-ready" type="button" class="btn btn--primary btn--full" hidden>I'm Ready</button>
         <button id="lobby-btn-start" type="button" class="btn btn--primary btn--full" disabled>Start Match</button>
-        <button id="lobby-btn-settings" type="button" class="btn btn--outline btn--full">Change Settings</button>
-        <button id="lobby-btn-leave" type="button" class="btn btn--outline btn--full">Leave Room</button>
+        <div class="nav-pair">
+          <button id="lobby-btn-settings" type="button" class="btn btn--back btn--nav-lg">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+            <span>Back</span>
+          </button>
+          <button id="lobby-btn-leave" type="button" class="btn btn--home btn--nav-lg">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+            <span>Home</span>
+          </button>
+        </div>
       </div>
     </div>
   </div>

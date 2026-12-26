@@ -792,6 +792,48 @@ input:focus-visible {
   background: var(--indigo-bright);
 }
 
+.btn--back {
+  min-height: 48px;
+  background: var(--surface-alt);
+  color: var(--text);
+  border: 1.5px solid var(--border);
+}
+
+.btn--back:hover {
+  border-color: var(--indigo);
+  background: var(--surface-hover);
+}
+
+.btn--home {
+  min-height: 48px;
+  background: var(--indigo-soft);
+  color: var(--indigo-text);
+  border: 1.5px solid var(--indigo);
+}
+
+.btn--home:hover {
+  background: var(--indigo);
+  color: #ffffff;
+}
+
+.btn--nav-lg {
+  min-height: 54px;
+  font-size: 1.04rem;
+  border-radius: 18px;
+}
+
+.nav-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  width: 100%;
+}
+
+#btn-results-lobby[hidden] + #btn-home-results,
+#lobby-btn-settings[hidden] + #lobby-btn-leave {
+  grid-column: 1 / -1;
+}
+
 .btn--outline {
   background: var(--surface);
   color: var(--text);
@@ -847,6 +889,11 @@ input:focus-visible {
   gap: 8px;
   box-shadow: var(--shadow-sm);
   flex-shrink: 0;
+}
+
+.hud__nav .btn {
+  min-height: 46px;
+  font-size: 0.96rem;
 }
 
 .hud__top {
@@ -1034,10 +1081,10 @@ input:focus-visible {
   }
 
   .hud {
-    width: 230px;
+    width: 248px;
     height: 100%;
     padding: 18px 16px;
-    gap: 18px;
+    gap: 16px;
   }
 
   .hud__top {
