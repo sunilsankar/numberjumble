@@ -1,5 +1,10 @@
 # Changelog
 
+## [2.0.1] - 2026-12-26
+### Changed
+- **Colorful UI Refresh:** Added multi-hue screen gradients, rainbow top bars on the Setup card and HUD, per-section setup accents (`Indigo`, `Sky`, `Emerald`, `Amber`, `Rose`) with light/dark text contrast tokens, tinted toolbar icons, gradient timer/navigation buttons, and an emerald-to-sky **Start Game** button.
+- Added the live GitHub Pages static web demo URL (`https://sunilsankar.github.io/numberjumble/`) to `README.md`.
+
 ## [2.0.0] - 2026-12-26
 ### Added
 - **Online Teams (2v2):** 4-player team mode (`2` players per team) in Online Rooms where each team shares one color/shape (**Team Indigo Circle** vs **Team Rose Square**), balances rosters in the waiting room (`SetTeamMode` / `SetTeam`), tracks combined scores in the HUD, and ranks final match outcomes team-wise (`Engine.resolveTeamOutcome`) with teammate breakdowns.
