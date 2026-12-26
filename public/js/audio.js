@@ -24,8 +24,9 @@
     }
   }
 
-  function scheduleTone(ac, freq, duration, type, volume, delay, slideTo) {
+  function scheduleTone(ac, freq, duration, type, volume, delay, slideTo, attackSec) {
     const now = ac.currentTime + (delay || 0);
+    const attack = attackSec !== undefined ? attackSec : 0.004;
     const osc = ac.createOscillator();
     const gain = ac.createGain();
     osc.type = type || 'sine';
@@ -34,7 +35,7 @@
       osc.frequency.exponentialRampToValueAtTime(slideTo, now + duration);
     }
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(volume || 0.28, now + 0.012);
+    gain.gain.linearRampToValueAtTime(volume || 0.28, now + attack);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
     osc.connect(gain);
     gain.connect(ac.destination);
@@ -42,15 +43,15 @@
     osc.stop(now + duration + 0.025);
   }
 
-  function playTone(freq, duration, type, volume, delay, slideTo) {
+  function playTone(freq, duration, type, volume, delay, slideTo, attackSec) {
     const ac = ensureContext();
     if (!ac) return;
     if (ac.state === 'running') {
-      scheduleTone(ac, freq, duration, type, volume, delay, slideTo);
+      scheduleTone(ac, freq, duration, type, volume, delay, slideTo, attackSec);
     } else if (ac.state === 'suspended') {
       ac.resume().then(() => {
         if (soundEnabled && ac.state === 'running') {
-          scheduleTone(ac, freq, duration, type, volume, delay, slideTo);
+          scheduleTone(ac, freq, duration, type, volume, delay, slideTo, attackSec);
         }
       }).catch(() => {});
     }
@@ -87,13 +88,17 @@
 
   function playCorrect(streak) {
     const boost = Math.pow(1.045, Math.min(Math.max((streak || 1) - 1, 0), 8));
-    playTone(659.25 * boost, 0.14, 'triangle', 0.30, 0);
-    playTone(987.77 * boost, 0.18, 'sine', 0.24, 0.045);
+    // Crisp tactile click transient followed by a bright rising chime.
+    playTone(1850, 0.032, 'triangle', 0.36, 0, 720, 0.002);
+    playTone(783.99 * boost, 0.12, 'triangle', 0.28, 0.018, 0, 0.005);
+    playTone(1174.66 * boost, 0.16, 'sine', 0.24, 0.06, 0, 0.006);
     vibrate(14);
   }
 
   function playWrong() {
-    playTone(195, 0.16, 'sawtooth', 0.22, 0, 125);
+    // Distinct descending two-note buzz audible on small mobile/laptop speakers.
+    playTone(310, 0.10, 'sawtooth', 0.24, 0, 220, 0.004);
+    playTone(235, 0.18, 'square', 0.20, 0.09, 150, 0.004);
     vibrate([22, 30, 22]);
   }
 
