@@ -4,6 +4,10 @@
 ### Added
 - **Online Teams (2v2):** 4-player team mode (`2` players per team) in Online Rooms where each team shares one color/shape (**Team Indigo Circle** vs **Team Rose Square**), balances rosters in the waiting room (`SetTeamMode` / `SetTeam`), tracks combined scores in the HUD, and ranks final match outcomes team-wise (`Engine.resolveTeamOutcome`) with teammate breakdowns.
 
+### Changed
+- Enlarged **Back** and **Home** navigation buttons (`46–54px`) across the Game HUD, Waiting Room, Pause modal, and Results screen.
+- Updated Web Audio feedback with a snappy percussive click + rising chime on correct answers and a distinct descending two-tone buzz on wrong answers.
+
 ### Fixed
 - Fixed `.chip--active` specificity (`0,2,0`) so selected chips (**Free-for-All**, **Teams (2v2)**, and all setting buttons) stay highlighted when hovered or tapped, and brightened dark-mode `--indigo-soft` contrast.
 
