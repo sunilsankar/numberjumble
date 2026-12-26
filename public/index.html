@@ -47,7 +47,7 @@
       </div>
 
       <section class="card setup-card" aria-label="Game Settings">
-        <div class="setup-group">
+        <div class="setup-group setup-group--mode">
           <span class="setup-label">Players</span>
           <div class="chip-row">
             <button type="button" class="chip" data-setting="mode" data-value="SOLO">Solo</button>
@@ -112,7 +112,7 @@
         </div>
 
         <div id="match-settings-wrap" class="match-settings-wrap">
-        <div id="timer-group" class="setup-group">
+        <div id="timer-group" class="setup-group setup-group--timer">
           <span class="setup-label">Timer per Number</span>
           <div class="chip-row">
             <button type="button" class="chip" data-setting="timerSeconds" data-value="5">5s</button>
@@ -127,7 +127,7 @@
           </div>
         </div>
 
-        <div id="range-group" class="setup-group">
+        <div id="range-group" class="setup-group setup-group--range">
           <span class="setup-label">Number Range</span>
           <div class="chip-row">
             <button type="button" class="chip" data-setting="maxNumber" data-value="30">1–30</button>
@@ -136,7 +136,7 @@
           </div>
         </div>
 
-        <div class="setup-group">
+        <div class="setup-group setup-group--layout">
           <span class="setup-label">Board Layout</span>
           <div class="chip-row">
             <button type="button" class="chip" data-setting="layout" data-value="SCATTERED_FIELD">Scattered Field</button>
@@ -149,7 +149,7 @@
           <p id="layout-subtitle" class="helper-text"></p>
         </div>
 
-        <div class="setup-group">
+        <div class="setup-group setup-group--rule">
           <span id="rule-group-label" class="setup-label">Mis-tap Rule</span>
           <div class="chip-row">
             <button id="chip-rule-focus" type="button" class="chip" data-setting="ruleMode" data-value="FOCUS">Focus (no penalty)</button>
