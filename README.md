@@ -2,6 +2,8 @@
 
 A self-contained **Rust** web application that compiles the complete **Number Jumble** frontend (`public/`) into a single release binary and powers **simultaneous multi-player online rooms** over WebSockets (`/ws/room/{room_code}`).
 
+- **Play Static Web Demo (Solo & Pass & Play):** https://sunilsankar.github.io/numberjumble/
+
 ## Features
 - **Three game modes in the browser:**
   - **Solo:** Single-player concentration mode with custom display name and local personal bests.
@@ -41,6 +43,8 @@ docker run --rm -p 8080:8080 number-jumble-rust
 Open `http://localhost:8080` to play, or check `http://localhost:8080/health`.
 
 ## GitHub Pages (Static Release Deploy)
+Live URL: https://sunilsankar.github.io/numberjumble/
+
 Pushing a `v*.*.*` tag runs the `pages` job in `.github/workflows/release.yml` right after publishing the release binaries, deploying `public/` to GitHub Pages (`Solo`, `Solo Arcade`, and `Pass & Play` run 100% client-side; `Online Room` requires running the Rust WebSocket server binary).
 
 One-time repository setup on GitHub:
