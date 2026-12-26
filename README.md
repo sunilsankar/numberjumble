@@ -40,6 +40,13 @@ docker run --rm -p 8080:8080 number-jumble-rust
 
 Open `http://localhost:8080` to play, or check `http://localhost:8080/health`.
 
+## GitHub Pages (Static Release Deploy)
+Pushing a `v*.*.*` tag runs the `pages` job in `.github/workflows/release.yml` right after publishing the release binaries, deploying `public/` to GitHub Pages (`Solo`, `Solo Arcade`, and `Pass & Play` run 100% client-side; `Online Room` requires running the Rust WebSocket server binary).
+
+One-time repository setup on GitHub:
+1. **Settings → Pages → Build and deployment → Source:** select **GitHub Actions**.
+2. **Settings → Environments → `github-pages` → Deployment branches and tags:** allow tag rule `v*.*.*` (otherwise GitHub blocks tag-triggered Pages deploys by default).
+
 ## Run with systemd (Linux)
 Because release binaries embed all `public/` assets inside the single executable, no extra files or working directory assets are needed on the host.
 

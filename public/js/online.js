@@ -27,6 +27,10 @@
         callbacks.onError && callbacks.onError('Online rooms require serving via the web server (http/https).');
         return false;
       }
+      if (root.location.hostname && root.location.hostname.endsWith('.github.io')) {
+        callbacks.onError && callbacks.onError('Online Rooms require the Rust server binary; Solo and Pass & Play work right here.');
+        return false;
+      }
       const normalized = normalizeRoomCode(roomCode);
       if (!normalized) {
         callbacks.onError && callbacks.onError('Room code must be 3–24 characters (letters, numbers, - or _).');

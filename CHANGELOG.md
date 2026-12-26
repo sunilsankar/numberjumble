@@ -3,6 +3,7 @@
 ## [2.0.0] - 2026-12-26
 ### Added
 - **Online Teams (2v2):** 4-player team mode (`2` players per team) in Online Rooms where each team shares one color/shape (**Team Indigo Circle** vs **Team Rose Square**), balances rosters in the waiting room (`SetTeamMode` / `SetTeam`), tracks combined scores in the HUD, and ranks final match outcomes team-wise (`Engine.resolveTeamOutcome`) with teammate breakdowns.
+- **GitHub Pages Release Deploy:** Added a `pages` job to `.github/workflows/release.yml` publishing static `public/` assets (`Solo`, `Solo Arcade`, and `Pass & Play`) alongside binary releases, plus a static-host guard message for Online Rooms on `*.github.io`.
 
 ### Changed
 - Enlarged **Back** and **Home** navigation buttons (`46–54px`) across the Game HUD, Waiting Room, Pause modal, and Results screen.
