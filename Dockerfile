@@ -11,6 +11,7 @@ RUN cargo build --release
 FROM debian:bookworm-slim AS runtime
 RUN useradd --system --create-home --uid 10001 appuser
 WORKDIR /app
+RUN mkdir -p /app/logs && chown -R appuser:appuser /app
 
 COPY --from=builder /app/target/release/number-jumble-server /usr/local/bin/number-jumble-server
 

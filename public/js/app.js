@@ -109,6 +109,8 @@
     const onlineRoomWrap = el('online-room-wrap');
     const onlineCreateBox = el('online-create-box');
     const onlineCreateSizeGroup = el('online-create-size-group');
+    const createHandicapInput = el('create-handicap-input');
+    const onlineCreateLateTeamGroup = el('online-create-late-team-group');
     const onlineCreateHelper = el('online-create-helper');
     const onlineJoinBox = el('online-join-box');
     const matchSettingsWrap = el('match-settings-wrap');
@@ -137,9 +139,15 @@
     const btnZoomReset = el('btn-zoom-reset');
     const zoomHint = el('zoom-hint');
 
+    const boardStage = el('board-stage');
     const canvasWrap = el('canvas-wrap');
     const gameCanvas = el('game-canvas');
     const gridBoard = el('grid-board');
+    const handicapCurtain = el('handicap-curtain');
+    const handicapCurtainTitle = el('handicap-curtain-title');
+    const handicapCurtainBody = el('handicap-curtain-body');
+    const handicapProgressFill = el('handicap-progress-fill');
+    const handicapCurtainSub = el('handicap-curtain-sub');
 
     const overlayHandoff = el('overlay-handoff');
     const handoffCard = el('handoff-card');
@@ -161,6 +169,10 @@
     const lobbyNameInput = el('lobby-name-input');
     const lobbyFormatWrap = el('lobby-format-wrap');
     const lobbySizeWrap = el('lobby-size-wrap');
+    const lobbyHandicapWrap = el('lobby-handicap-wrap');
+    const lobbyHandicapInput = el('lobby-handicap-input');
+    const lobbyHandicapTeamWrap = el('lobby-handicap-team-wrap');
+    const lobbyHandicapHelper = el('lobby-handicap-helper');
     const lobbyConfigSummary = el('lobby-config-summary');
     const lobbyPlayersLabel = el('lobby-players-label');
     const lobbyPlayersList = el('lobby-players-list');
@@ -187,11 +199,14 @@
     let transitionTimeoutId = null;
     let toastTimeoutId = null;
     let nameSyncTimeoutId = null;
+    let handicapSyncTimeoutId = null;
     let stopConfetti = () => {};
 
     let onlineAction = initialRoomCode ? 'JOIN' : 'CREATE';
     let createRoomSize = 4;
     let createTeamMode = false;
+    let createHandicapPoints = 0;
+    let createLateTeam = null;
     let arcadeRun = null;
 
     let online = {
@@ -200,12 +215,17 @@
       lobbyMinimized: false,
       pendingCreateSize: 0,
       pendingCreateTeamMode: false,
+      pendingCreateHandicap: 0,
+      pendingCreateLateTeam: null,
       roomCode: '',
       myPlayerId: 0,
       mySlot: 0,
       hostId: 0,
       maxPlayers: 4,
       teamMode: false,
+      handicapPoints: 0,
+      lateTeam: null,
+      wasLocked: false,
       phase: 'LOBBY',
       players: [],
       lockoutUntil: 0
@@ -276,12 +296,17 @@
         lobbyMinimized: false,
         pendingCreateSize: 0,
         pendingCreateTeamMode: false,
+        pendingCreateHandicap: 0,
+        pendingCreateLateTeam: null,
         roomCode: '',
         myPlayerId: 0,
         mySlot: 0,
         hostId: 0,
         maxPlayers: 4,
         teamMode: false,
+        handicapPoints: 0,
+        lateTeam: null,
+        wasLocked: false,
         phase: 'LOBBY',
         players: [],
         lockoutUntil: 0
@@ -292,6 +317,49 @@
       return online.connected && online.myPlayerId !== 0 && online.myPlayerId === online.hostId;
     }
 
+    function isLocalHandicapLocked() {
+      if (!game.config || game.config.mode !== 'ONLINE') return false;
+      if ((game.config.handicapPoints || 0) <= 0) return false;
+      const me = online.players.find((p) => p.id === online.myPlayerId);
+      return Boolean(me && me.lateStart && !me.unlocked);
+    }
+
+    function syncHandicapCurtain() {
+      const activeGame = game.config && game.config.mode === 'ONLINE' && game.phase !== 'COMPLETED' && activeScreen === 'GAME';
+      const locked = Boolean(activeGame && isLocalHandicapLocked());
+      boardStage.classList.toggle('board-stage--blurred', locked);
+      handicapCurtain.hidden = !locked;
+      if (!activeGame) {
+        online.wasLocked = false;
+        return;
+      }
+      if (locked) {
+        const hp = game.config.handicapPoints || online.handicapPoints || 0;
+        const isTeam = Boolean(game.config.teamMode || online.teamMode);
+        const progress = Math.min(hp, Engine.getHandicapProgress(online.players, isTeam));
+        const pct = hp > 0 ? Math.min(100, Math.round((progress / hp) * 100)) : 0;
+        const whoLabel = isTeam ? 'the other team scores' : 'opponents score';
+        handicapCurtainTitle.textContent = 'Handicap Wait';
+        handicapCurtainBody.textContent = `Your board unlocks once ${whoLabel} ${hp} pts.`;
+        handicapProgressFill.style.width = `${pct}%`;
+        handicapCurtainSub.textContent = `Current progress: ${progress} / ${hp} pts`;
+        online.wasLocked = true;
+        return;
+      }
+      if (online.wasLocked) {
+        online.wasLocked = false;
+        Audio.playCorrect(3);
+        updateTargetVisual(true);
+        showToast("Handicap reached — You're in!");
+      }
+    }
+
+    function clampHandicapPoints(raw) {
+      const n = Math.round(Number(raw));
+      if (!Number.isFinite(n) || n < 0) return 0;
+      return Math.min(999, n);
+    }
+
     function currentDisplayName() {
       return p1Input.value.trim() || settings.player1Name || 'Player 1';
     }
@@ -300,8 +368,9 @@
       const range = settings.maxNumber === 30 ? '1–30' : settings.maxNumber === 50 ? '1–50' : '1–100';
       const layoutName = LAYOUT_LABELS[settings.layout] || settings.layout;
       const ruleName = settings.ruleMode === 'ARCADE' ? 'Arcade (-2s lock)' : 'Focus';
-      const modeTag = online.connected && online.teamMode ? 'Teams (2v2) · ' : '';
-      return `${modeTag}${range} · ${settings.timerSeconds}s/num · ${layoutName} · ${ruleName}`;
+      const modeTag = online.connected && online.teamMode ? 'Teams · ' : '';
+      const handicapTag = online.connected && online.handicapPoints > 0 ? ` · Late +${online.handicapPoints} pts` : '';
+      return `${modeTag}${range} · ${settings.timerSeconds}s/num · ${layoutName} · ${ruleName}${handicapTag}`;
     }
 
     function showToast(msg) {
@@ -358,10 +427,20 @@
       });
       onlineRoomWrap.hidden = !isOnline;
       onlineCreateBox.hidden = !isOnline || isOnlineJoin;
-      onlineCreateSizeGroup.hidden = createTeamMode;
-      onlineCreateHelper.textContent = createTeamMode
-        ? '2 teams of 2 (4 players total). Teammates share one color and score together.'
-        : 'Creates a waiting room and generates a shareable room code.';
+      onlineCreateSizeGroup.hidden = false;
+      onlineCreateLateTeamGroup.hidden = !createTeamMode || createHandicapPoints === 0;
+      if (document.activeElement !== createHandicapInput) {
+        createHandicapInput.value = String(createHandicapPoints);
+      }
+      if (createTeamMode) {
+        onlineCreateHelper.textContent = createHandicapPoints > 0
+          ? `Supports 2v2, 2v1, or 3v1 teams with a +${createHandicapPoints} pt late-start handicap.`
+          : 'Supports 2v2, 2v1, or 3v1 teams. Set team sides in the lobby.';
+      } else {
+        onlineCreateHelper.textContent = createHandicapPoints > 0
+          ? `In the waiting room, tap "Start Late" on any player to wait until opponents score ${createHandicapPoints} pts.`
+          : 'Creates a waiting room and generates a shareable room code.';
+      }
       onlineJoinBox.hidden = !isOnline || !isOnlineJoin;
       matchSettingsWrap.hidden = isOnlineJoin;
       timerGroup.hidden = isSoloArcade;
@@ -394,6 +473,18 @@
       });
       document.querySelectorAll('[data-create-size]').forEach((btn) => {
         const active = Number(btn.dataset.createSize) === createRoomSize;
+        btn.classList.toggle('chip--active', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
+      document.querySelectorAll('[data-create-handicap]').forEach((btn) => {
+        const active = Number(btn.dataset.createHandicap) === createHandicapPoints;
+        btn.classList.toggle('chip--active', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
+      document.querySelectorAll('[data-create-late-team]').forEach((btn) => {
+        const raw = btn.dataset.createLateTeam;
+        const val = raw === '' ? null : Number(raw);
+        const active = createLateTeam === val;
         btn.classList.toggle('chip--active', active);
         btn.setAttribute('aria-pressed', active ? 'true' : 'false');
       });
@@ -491,6 +582,26 @@
 
       const badges = document.createElement('div');
       badges.className = 'lobby-badges';
+      const hp = online.handicapPoints || 0;
+      if (isOnlineHost() && !online.teamMode && hp > 0) {
+        const lateBtn = document.createElement('button');
+        lateBtn.type = 'button';
+        lateBtn.className = `btn btn--outline btn--xs lobby-late-btn ${p.lateStart ? 'lobby-late-btn--active' : ''}`;
+        lateBtn.textContent = p.lateStart ? `Late +${hp}` : 'Start Late';
+        lateBtn.addEventListener('click', () => {
+          onlineClient.send({
+            type: 'SetPlayerLateStart',
+            playerId: p.id,
+            lateStart: !p.lateStart
+          });
+        });
+        badges.appendChild(lateBtn);
+      } else if (hp > 0 && p.lateStart) {
+        const lateTag = document.createElement('span');
+        lateTag.className = 'mini-tag mini-tag--late';
+        lateTag.textContent = `Late +${hp}`;
+        badges.appendChild(lateTag);
+      }
       if (p.id === online.myPlayerId) {
         const youTag = document.createElement('span');
         youTag.className = 'mini-tag';
@@ -517,7 +628,8 @@
     function renderOnlineLobby() {
       const host = isOnlineHost();
       const isTeam = Boolean(online.teamMode);
-      const cap = isTeam ? 4 : (online.maxPlayers || 4);
+      const cap = online.maxPlayers || 4;
+      const hp = online.handicapPoints || 0;
       const joinedCount = online.players.length;
       const allReady = online.players.every((p) => p.id === online.hostId || p.ready);
       const readyCount = online.players.filter((p) => p.id === online.hostId || p.ready).length;
@@ -526,9 +638,9 @@
       lobbyTitle.textContent = `ROOM ${online.roomCode || '—'}`;
       lobbyConfigSummary.textContent = host
         ? `Match settings: ${formatSettingsSummary()}`
-        : `Waiting in room (${isTeam ? 'Teams 2v2' : 'Free-for-All'}) — host will start once ready.`;
+        : `Waiting in room (${isTeam ? 'Teams' : 'Free-for-All'}${hp > 0 ? ` · Late +${hp} pts` : ''}) — host will start once ready.`;
       lobbyPlayersLabel.textContent = isTeam
-        ? `Teams 2v2 (${joinedCount} / 4 joined)`
+        ? `Teams (${joinedCount} / ${cap} joined)`
         : `Players Joined (${joinedCount} / ${cap})`;
 
       lobbyFormatWrap.hidden = !host;
@@ -538,21 +650,48 @@
         btn.setAttribute('aria-pressed', active ? 'true' : 'false');
       });
 
-      lobbySizeWrap.hidden = !host || isTeam;
+      lobbySizeWrap.hidden = !host;
       document.querySelectorAll('[data-room-size]').forEach((btn) => {
         const size = Number(btn.dataset.roomSize);
         btn.classList.toggle('chip--active', size === cap);
         btn.disabled = size < joinedCount;
       });
 
+      lobbyHandicapWrap.hidden = !host;
+      if (document.activeElement !== lobbyHandicapInput) {
+        lobbyHandicapInput.value = String(hp);
+      }
+      document.querySelectorAll('[data-handicap-pts]').forEach((btn) => {
+        const pts = Number(btn.dataset.handicapPts);
+        const active = pts === hp;
+        btn.classList.toggle('chip--active', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
+      lobbyHandicapTeamWrap.hidden = !isTeam || hp === 0;
+      document.querySelectorAll('[data-late-team]').forEach((btn) => {
+        const raw = btn.dataset.lateTeam;
+        const targetTeam = raw === '' ? null : Number(raw);
+        const active = online.lateTeam === targetTeam;
+        btn.classList.toggle('chip--active', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
+      if (!isTeam && hp > 0) {
+        lobbyHandicapHelper.hidden = false;
+        lobbyHandicapHelper.textContent = `Tap "Start Late" on any player below to wait until opponents score ${hp} pts.`;
+      } else {
+        lobbyHandicapHelper.hidden = true;
+      }
+
       lobbyPlayersList.innerHTML = '';
-      let teamsBalanced = true;
+      const t0Count = online.players.filter((p) => (p.team || 0) === 0).length;
+      const t1Count = online.players.filter((p) => (p.team || 0) === 1).length;
+      const hasBothTeams = !isTeam || (t0Count >= 1 && t1Count >= 1);
+
       if (isTeam) {
         const teamGrid = document.createElement('div');
         teamGrid.className = 'team-lobby-grid';
         [0, 1].forEach((teamIdx) => {
           const members = online.players.filter((p) => (p.team || 0) === teamIdx);
-          if (members.length !== 2) teamsBalanced = false;
           const card = document.createElement('div');
           card.className = 'team-lobby-card';
           card.style.setProperty('--slot-color', `var(--slot-${teamIdx})`);
@@ -562,15 +701,21 @@
           const title = document.createElement('span');
           title.className = 'team-lobby-card__title';
           title.appendChild(createSlotShapeSvg(teamIdx, 'slot-shape'));
-          title.appendChild(document.createTextNode(`${Engine.teamName(teamIdx)} (${members.length}/2)`));
+          title.appendChild(document.createTextNode(`${Engine.teamName(teamIdx)} (${members.length})`));
+          if (hp > 0 && online.lateTeam === teamIdx) {
+            const lateBadge = document.createElement('span');
+            lateBadge.className = 'mini-tag mini-tag--late';
+            lateBadge.textContent = `Late +${hp}`;
+            title.appendChild(lateBadge);
+          }
           head.appendChild(title);
 
           if (me && (me.team || 0) !== teamIdx) {
             const joinBtn = document.createElement('button');
             joinBtn.type = 'button';
             joinBtn.className = 'btn btn--outline btn--xs';
-            joinBtn.textContent = members.length >= 2 ? 'Full' : 'Join';
-            joinBtn.disabled = members.length >= 2;
+            joinBtn.textContent = members.length >= 3 ? 'Full' : 'Join';
+            joinBtn.disabled = members.length >= 3;
             joinBtn.addEventListener('click', () => {
               onlineClient.send({ type: 'SetTeam', team: teamIdx });
             });
@@ -578,16 +723,15 @@
           }
           card.appendChild(head);
 
-          for (let i = 0; i < 2; i++) {
-            const member = members[i];
-            if (member) {
+          if (members.length) {
+            members.forEach((member) => {
               card.appendChild(buildLobbyPlayerRow(member, teamIdx, true));
-            } else {
-              const empty = document.createElement('div');
-              empty.className = 'lobby-player-row lobby-player-row--empty';
-              empty.textContent = 'Waiting for teammate…';
-              card.appendChild(empty);
-            }
+            });
+          } else {
+            const empty = document.createElement('div');
+            empty.className = 'lobby-player-row lobby-player-row--empty';
+            empty.textContent = 'Needs at least 1 player…';
+            card.appendChild(empty);
           }
           teamGrid.appendChild(card);
         });
@@ -606,26 +750,34 @@
         }
       }
 
-      const canStart = isTeam ? (joinedCount === 4 && teamsBalanced && allReady) : (joinedCount >= 2 && allReady);
+      const handicapNeedPick = hp > 0 && !online.players.some((p) => p.lateStart);
+      const handicapNeedStarter = hp > 0 && !online.players.some((p) => !p.lateStart);
+      const handicapTooHigh = hp > 0 && hp >= settings.maxNumber;
+      const canStart = joinedCount >= 2 && hasBothTeams && allReady && !handicapNeedPick && !handicapNeedStarter && !handicapTooHigh;
       lobbyStatusBanner.classList.toggle('lobby-status--ready', canStart);
-      if (isTeam) {
-        if (joinedCount < 4) {
-          lobbyStatusBanner.textContent = `Waiting for 4 players (2 per team — ${joinedCount}/4 joined)…`;
-        } else if (!teamsBalanced) {
-          lobbyStatusBanner.textContent = 'Teams must have 2 players each before starting.';
-        } else if (!allReady) {
-          lobbyStatusBanner.textContent = `Waiting for everyone to mark Ready (${readyCount}/4)…`;
-        } else {
-          lobbyStatusBanner.textContent = 'Teams balanced (2 vs 2) & ready!';
-        }
-      } else if (joinedCount < 2) {
+
+      if (joinedCount < 2) {
         lobbyStatusBanner.textContent = `Waiting for players to join (${joinedCount}/${cap})…`;
+      } else if (!hasBothTeams) {
+        lobbyStatusBanner.textContent = 'Both Team Indigo and Team Rose need at least 1 player.';
+      } else if (handicapTooHigh) {
+        lobbyStatusBanner.textContent = `Handicap (${hp} pts) must be less than board max (${settings.maxNumber}).`;
+      } else if (handicapNeedPick) {
+        lobbyStatusBanner.textContent = isTeam
+          ? `Pick which team starts late (+${hp} pts), or set Handicap to Off.`
+          : `Select who starts late (+${hp} pts), or set Handicap to Off.`;
+      } else if (handicapNeedStarter) {
+        lobbyStatusBanner.textContent = 'At least one player or team must start unlocked at 0.';
       } else if (!allReady) {
         lobbyStatusBanner.textContent = `Waiting for everyone to mark Ready (${readyCount}/${joinedCount})…`;
+      } else if (isTeam) {
+        const splitLabel = `${t0Count} vs ${t1Count}`;
+        const hcpSuffix = hp > 0 ? ` · Late +${hp} pts` : '';
+        lobbyStatusBanner.textContent = `Teams (${splitLabel}${hcpSuffix}) & ready!`;
       } else if (joinedCount < cap) {
-        lobbyStatusBanner.textContent = `${joinedCount} players ready — wait for more or start now!`;
+        lobbyStatusBanner.textContent = `${joinedCount} players ready${hp > 0 ? ` (Late +${hp} pts)` : ''} — wait for more or start now!`;
       } else {
-        lobbyStatusBanner.textContent = `All ${joinedCount} players joined & ready!`;
+        lobbyStatusBanner.textContent = `All ${joinedCount} players joined & ready${hp > 0 ? ` (Late +${hp} pts)` : ''}!`;
       }
 
       lobbyBtnReady.hidden = host;
@@ -638,8 +790,18 @@
       lobbyBtnStart.hidden = !host;
       lobbyBtnStart.disabled = !canStart;
       lobbyBtnStart.textContent = isTeam
-        ? (joinedCount < 4 ? `Waiting for 4 Players (${joinedCount}/4)…` : (!teamsBalanced ? 'Balance Teams (2v2)…' : (!allReady ? 'Waiting for Ready…' : 'Start 2v2 Match')))
-        : (joinedCount < 2 ? 'Waiting for Players…' : (!allReady ? 'Waiting for Ready…' : `Start Match (${joinedCount} Players)`));
+        ? (joinedCount < 2
+          ? `Waiting for Players (${joinedCount}/${cap})…`
+          : (!hasBothTeams
+            ? 'Need 1+ Per Team…'
+            : (!canStart
+              ? 'Waiting for Ready / Setup…'
+              : `Start ${t0Count}v${t1Count}${hp > 0 ? ` (+${hp})` : ''} Match`)))
+        : (joinedCount < 2
+          ? 'Waiting for Players…'
+          : (!canStart
+            ? 'Waiting for Ready / Setup…'
+            : `Start Match (${joinedCount} Players${hp > 0 ? ` · +${hp}` : ''})`));
       lobbyBtnSettings.hidden = !host;
     }
 
@@ -659,7 +821,9 @@
       if (onlineAction === 'CREATE') {
         const code = Online.randomRoomCode();
         online.pendingCreateTeamMode = createTeamMode;
-        online.pendingCreateSize = createTeamMode ? 4 : createRoomSize;
+        online.pendingCreateSize = createRoomSize;
+        online.pendingCreateHandicap = createHandicapPoints;
+        online.pendingCreateLateTeam = createTeamMode && createHandicapPoints > 0 ? createLateTeam : null;
         onlineClient.connect(code, settings.player1Name, 'create');
         return;
       }
@@ -672,6 +836,8 @@
       }
       online.pendingCreateTeamMode = false;
       online.pendingCreateSize = 0;
+      online.pendingCreateHandicap = 0;
+      online.pendingCreateLateTeam = null;
       onlineClient.connect(code, settings.player1Name, 'join');
     }
 
@@ -681,6 +847,7 @@
       onlineClient.disconnect();
       resetOnlineState();
       game.phase = 'READY';
+      syncHandicapCurtain();
       overlayOnlineLobby.hidden = true;
       syncHomeUI();
       if (activeScreen !== 'HOME') {
@@ -701,7 +868,8 @@
         layout: settings.layout,
         ruleMode: settings.ruleMode,
         boardSeed: seed,
-        teamMode: online.teamMode
+        teamMode: online.teamMode,
+        handicapPoints: online.handicapPoints || 0
       });
     }
 
@@ -765,6 +933,15 @@
     }
 
     function updateTargetVisual(pop) {
+      if (isLocalHandicapLocked()) {
+        targetLabel.textContent = 'LOCKED';
+        targetLabel.classList.remove('target-box__label--missed');
+        targetPill.classList.remove('target-pill--missed', 'target-pill--slot');
+        targetPill.style.removeProperty('--slot-color');
+        targetPill.style.removeProperty('--slot-soft');
+        targetPill.textContent = 'WAIT';
+        return;
+      }
       const isMissed = game.phase === 'TIMEOUT_REVEAL';
       const isPassTurn = Boolean(game.config && game.config.mode === 'PASS_AND_PLAY' && !isMissed && game.targetNumber !== null);
       targetLabel.textContent = isMissed ? 'MISSED' : 'FIND';
@@ -799,7 +976,7 @@
         chip.style.setProperty('--slot-color', `var(--slot-${p.slot % 4})`);
         chip.style.setProperty('--slot-soft', `var(--slot-${p.slot % 4}-soft)`);
         chip.appendChild(createSlotShapeSvg(p.slot % 4, 'slot-shape'));
-        chip.appendChild(document.createTextNode(`${p.name}: ${p.foundCount}`));
+        chip.appendChild(document.createTextNode(`${p.name}: ${p.foundCount}${p.locked ? ' · Wait' : ''}`));
         wrap.appendChild(chip);
       });
       hudScores.appendChild(wrap);
@@ -824,6 +1001,7 @@
               slot: teamIdx,
               name: Engine.teamName(teamIdx),
               members,
+              locked: members.length > 0 && members.every((m) => m.lateStart && !m.unlocked),
               foundCount: members.reduce((sum, p) => sum + (p.foundCount || 0), 0)
             };
           });
@@ -841,7 +1019,7 @@
         const sorted = online.players.slice().sort((a, b) => {
           if (b.foundCount !== a.foundCount) return b.foundCount - a.foundCount;
           return a.slot - b.slot;
-        });
+        }).map((p) => Object.assign({}, p, { locked: Boolean(p.lateStart && !p.unlocked) }));
         renderSlotScores(sorted, (p) => p.id === online.myPlayerId);
       } else if (game.config.mode === 'PASS_AND_PLAY') {
         renderSlotScores(game.players, (_, idx) => idx === game.activeIndex);
@@ -1040,6 +1218,29 @@
       }
     }
 
+    function reportActivity(event, details) {
+      if (typeof window === 'undefined' || !window.location) return;
+      const proto = window.location.protocol;
+      if (proto !== 'http:' && proto !== 'https:') return;
+      if (window.location.hostname.endsWith('.github.io')) return;
+
+      const body = JSON.stringify(Object.assign({ event }, details || {}));
+      if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+        try {
+          const blob = new Blob([body], { type: 'application/json' });
+          if (navigator.sendBeacon('/api/activity', blob)) return;
+        } catch (_) {}
+      }
+      if (typeof fetch === 'function') {
+        fetch('/api/activity', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body,
+          keepalive: true
+        }).catch(() => {});
+      }
+    }
+
     function startMatch(customConfig) {
       Audio.unlock();
       cancelTimers();
@@ -1076,6 +1277,14 @@
       settings.player3Name = names[2];
       settings.player4Name = names[3];
       Storage.saveSettings(settings);
+      reportActivity('local_match_start', {
+        name: config.player1Name,
+        mode: config.mode,
+        ruleMode: config.ruleMode,
+        layout: config.layout,
+        maxNumber: config.maxNumber,
+        players: config.mode === 'PASS_AND_PLAY' ? config.playerNames : [config.player1Name]
+      });
 
       if (config.mode === 'SOLO' && config.ruleMode === 'ARCADE') {
         arcadeRun = {
@@ -1184,6 +1393,8 @@
       };
 
       renderPreparedBoard(isGrid, cfg);
+      online.wasLocked = false;
+      syncHandicapCurtain();
       updateScoresVisual();
       updateTargetVisual(true);
       updateTimerVisual();
@@ -1215,11 +1426,15 @@
         online.hostId = msg.hostId;
         if (msg.maxPlayers) online.maxPlayers = msg.maxPlayers;
         if (msg.teamMode !== undefined) online.teamMode = Boolean(msg.teamMode);
+        if (msg.handicapPoints !== undefined) online.handicapPoints = msg.handicapPoints || 0;
+        if (msg.lateTeam !== undefined) online.lateTeam = msg.lateTeam;
         online.players = msg.players || [];
         if (online.phase === 'LOBBY') {
           renderOnlineLobby();
         } else if (activeScreen === 'GAME' && game.config && game.config.mode === 'ONLINE') {
+          syncHandicapCurtain();
           updateScoresVisual();
+          updateTargetVisual(false);
         } else if (activeScreen === 'RESULTS' && game.config && game.config.mode === 'ONLINE') {
           renderResults();
         }
@@ -1230,26 +1445,43 @@
         online.hostId = msg.hostId;
         if (msg.maxPlayers) online.maxPlayers = msg.maxPlayers;
         if (msg.teamMode !== undefined) online.teamMode = Boolean(msg.teamMode);
+        if (msg.handicapPoints !== undefined) online.handicapPoints = msg.handicapPoints || 0;
+        if (msg.lateTeam !== undefined) online.lateTeam = msg.lateTeam;
         online.phase = msg.phase;
         online.players = msg.players || [];
 
         if (isOnlineHost() && online.pendingCreateTeamMode && !online.teamMode) {
           online.pendingCreateTeamMode = false;
-          online.pendingCreateSize = 0;
           onlineClient.send({ type: 'SetTeamMode', teamMode: true });
         } else {
           online.pendingCreateTeamMode = false;
-          if (online.pendingCreateSize && online.pendingCreateSize !== online.maxPlayers) {
-            const requestedSize = online.pendingCreateSize;
-            online.pendingCreateSize = 0;
-            onlineClient.send({ type: 'SetMaxPlayers', maxPlayers: requestedSize });
-          } else {
-            online.pendingCreateSize = 0;
-          }
+        }
+        if (isOnlineHost() && online.pendingCreateSize && online.pendingCreateSize !== online.maxPlayers) {
+          const requestedSize = online.pendingCreateSize;
+          online.pendingCreateSize = 0;
+          onlineClient.send({ type: 'SetMaxPlayers', maxPlayers: requestedSize });
+        } else {
+          online.pendingCreateSize = 0;
+        }
+        if (isOnlineHost() && online.pendingCreateHandicap > 0) {
+          const pts = online.pendingCreateHandicap;
+          online.pendingCreateHandicap = 0;
+          onlineClient.send({ type: 'SetHandicapPoints', points: pts });
+        } else {
+          online.pendingCreateHandicap = 0;
+        }
+        if (isOnlineHost() && online.pendingCreateLateTeam !== null) {
+          const team = online.pendingCreateLateTeam;
+          online.pendingCreateLateTeam = null;
+          onlineClient.send({ type: 'SetTeamLateStart', team });
+        } else {
+          online.pendingCreateLateTeam = null;
         }
 
         if (msg.phase === 'LOBBY') {
           cancelTimers();
+          game.phase = 'READY';
+          syncHandicapCurtain();
           overlayPause.hidden = true;
           overlayHandoff.hidden = true;
           if (activeScreen !== 'HOME') showScreen('HOME');
@@ -1312,6 +1544,7 @@
           wrongFlash: null,
           correctBurst: { value: msg.value, startTime: performance.now(), slot: msg.slot || 0 }
         });
+        syncHandicapCurtain();
         updateScoresVisual();
 
         if (msg.finished) {
@@ -1362,6 +1595,7 @@
         game.phase = 'TIMEOUT_REVEAL';
         Audio.playTimeout();
         updateScoresVisual();
+        syncHandicapCurtain();
         updateTargetVisual(false);
         syncBoardVisual({ timeoutReveal: true, wrongFlash: null });
         return;
@@ -1374,6 +1608,7 @@
         game.lastTickSec = -1;
         game.phase = 'PLAYING';
         syncBoardVisual({ timeoutReveal: false });
+        syncHandicapCurtain();
         updateTargetVisual(true);
         startRoundTimer(msg.roundDurationMs);
         return;
@@ -1393,6 +1628,10 @@
       Audio.unlock();
 
       if (game.config && game.config.mode === 'ONLINE') {
+        if (isLocalHandicapLocked()) {
+          showToast('Waiting for handicap points before claiming…');
+          return;
+        }
         if (performance.now() < online.lockoutUntil) {
           showToast('Tap cooldown active…');
           return;
@@ -1646,6 +1885,7 @@
       online.players = players;
       online.phase = 'FINISHED';
       game.phase = 'COMPLETED';
+      syncHandicapCurtain();
       game.targetNumber = null;
       game.remainingMs = 0;
       if (slowestClaims && slowestClaims.length) {
@@ -1939,6 +2179,8 @@
 
     function quitToHome() {
       cancelTimers();
+      game.phase = 'READY';
+      syncHandicapCurtain();
       overlayHandoff.hidden = true;
       overlayPause.hidden = true;
       overlayArcadeLevel.hidden = true;
@@ -1975,6 +2217,8 @@
       });
     });
 
+    let lastLoggedPlayerName = settings.player1Name || 'Player 1';
+
     [
       [p1Input, 'player1Name', 'Player 1'],
       [p2Input, 'player2Name', 'Player 2'],
@@ -1992,6 +2236,10 @@
         inputEl.value = inputEl.value.trim() || fallback;
         settings[key] = inputEl.value;
         Storage.saveSettings(settings);
+        if (idx === 0 && inputEl.value !== lastLoggedPlayerName) {
+          lastLoggedPlayerName = inputEl.value;
+          reportActivity('player_login', { name: inputEl.value, mode: settings.mode });
+        }
       });
     });
 
@@ -2022,7 +2270,7 @@
     document.querySelectorAll('[data-create-team]').forEach((btn) => {
       btn.addEventListener('click', () => {
         createTeamMode = btn.dataset.createTeam === 'true';
-        if (createTeamMode) createRoomSize = 4;
+        if (!createTeamMode) createLateTeam = null;
         syncHomeUI();
       });
     });
@@ -2030,6 +2278,42 @@
     document.querySelectorAll('[data-create-size]').forEach((btn) => {
       btn.addEventListener('click', () => {
         createRoomSize = Number(btn.dataset.createSize);
+        syncHomeUI();
+      });
+    });
+
+    document.querySelectorAll('[data-create-handicap]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        createHandicapPoints = clampHandicapPoints(btn.dataset.createHandicap);
+        if (createHandicapPoints === 0) createLateTeam = null;
+        syncHomeUI();
+      });
+    });
+
+    createHandicapInput.addEventListener('input', () => {
+      const raw = createHandicapInput.value.trim();
+      if (raw === '') return;
+      createHandicapPoints = clampHandicapPoints(raw);
+      if (createHandicapPoints === 0) createLateTeam = null;
+      syncHomeUI();
+    });
+    createHandicapInput.addEventListener('blur', () => {
+      createHandicapPoints = clampHandicapPoints(createHandicapInput.value);
+      if (createHandicapPoints === 0) createLateTeam = null;
+      createHandicapInput.value = String(createHandicapPoints);
+      syncHomeUI();
+    });
+    createHandicapInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        createHandicapInput.blur();
+      }
+    });
+
+    document.querySelectorAll('[data-create-late-team]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const raw = btn.dataset.createLateTeam;
+        createLateTeam = raw === '' ? null : Number(raw);
         syncHomeUI();
       });
     });
@@ -2083,6 +2367,39 @@
     document.querySelectorAll('[data-room-size]').forEach((btn) => {
       btn.addEventListener('click', () => {
         onlineClient.send({ type: 'SetMaxPlayers', maxPlayers: Number(btn.dataset.roomSize) });
+      });
+    });
+    document.querySelectorAll('[data-handicap-pts]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const points = Number(btn.dataset.handicapPts) || 0;
+        onlineClient.send({ type: 'SetHandicapPoints', points });
+      });
+    });
+    lobbyHandicapInput.addEventListener('input', () => {
+      const raw = lobbyHandicapInput.value.trim();
+      if (raw === '') return;
+      const val = clampHandicapPoints(raw);
+      if (handicapSyncTimeoutId) root.clearTimeout(handicapSyncTimeoutId);
+      handicapSyncTimeoutId = root.setTimeout(() => {
+        onlineClient.send({ type: 'SetHandicapPoints', points: val });
+      }, 180);
+    });
+    lobbyHandicapInput.addEventListener('blur', () => {
+      if (handicapSyncTimeoutId) root.clearTimeout(handicapSyncTimeoutId);
+      const val = clampHandicapPoints(lobbyHandicapInput.value);
+      lobbyHandicapInput.value = String(val);
+      onlineClient.send({ type: 'SetHandicapPoints', points: val });
+    });
+    lobbyHandicapInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        lobbyHandicapInput.blur();
+      }
+    });
+    document.querySelectorAll('[data-late-team]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const raw = btn.dataset.lateTeam;
+        onlineClient.send({ type: 'SetTeamLateStart', team: raw === '' ? null : Number(raw) });
       });
     });
     lobbyBtnReady.addEventListener('click', () => {
@@ -2284,6 +2601,7 @@
 
     syncHomeUI();
     showScreen('HOME');
+    reportActivity('player_login', { name: lastLoggedPlayerName, mode: settings.mode });
   }
 
   if (document.readyState === 'loading') {

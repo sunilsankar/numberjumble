@@ -90,7 +90,7 @@
               <span class="setup-label">Room Mode</span>
               <div class="chip-row">
                 <button type="button" class="chip chip--sm" data-create-team="false">Free-for-All</button>
-                <button type="button" class="chip chip--sm" data-create-team="true">Teams (2v2)</button>
+                <button type="button" class="chip chip--sm" data-create-team="true">Teams (2v2 / 2v1)</button>
               </div>
               <div id="online-create-size-group" class="setup-group">
                 <span class="setup-label">Max Players</span>
@@ -98,6 +98,26 @@
                   <button type="button" class="chip chip--sm" data-create-size="2">2 Players</button>
                   <button type="button" class="chip chip--sm" data-create-size="3">3 Players</button>
                   <button type="button" class="chip chip--sm" data-create-size="4">4 Players</button>
+                </div>
+              </div>
+              <div id="online-create-handicap-group" class="setup-group">
+                <span class="setup-label">Late-Start Handicap</span>
+                <div class="chip-row">
+                  <button type="button" class="chip chip--sm" data-create-handicap="0">Off</button>
+                  <button type="button" class="chip chip--sm" data-create-handicap="5">+5 pts</button>
+                  <button type="button" class="chip chip--sm" data-create-handicap="10">+10 pts</button>
+                  <button type="button" class="chip chip--sm" data-create-handicap="15">+15 pts</button>
+                  <label class="custom-timer-chip custom-timer-chip--sm" for="create-handicap-input">
+                    <span>Custom</span>
+                    <input id="create-handicap-input" class="custom-timer-input tnum" type="number" min="0" max="999" step="1" value="0" aria-label="Custom handicap points" />
+                    <span>pts</span>
+                  </label>
+                </div>
+                <div id="online-create-late-team-group" class="chip-row" hidden>
+                  <span class="setup-label setup-label--inline">Starts Late:</span>
+                  <button type="button" class="chip chip--sm" data-create-late-team="">Pick in Lobby</button>
+                  <button type="button" class="chip chip--sm" data-create-late-team="0">Team Indigo</button>
+                  <button type="button" class="chip chip--sm" data-create-late-team="1">Team Rose</button>
                 </div>
               </div>
               <p id="online-create-helper" class="helper-text">Creates a waiting room and generates a shareable room code.</p>
@@ -234,13 +254,24 @@
       </p>
     </aside>
 
-    <div class="board-stage">
+    <div id="board-stage" class="board-stage">
       <div id="canvas-wrap" class="canvas-wrap">
         <canvas id="game-canvas" aria-label="Number Jumble Playfield"></canvas>
         <div id="zoom-hint" class="zoom-hint">Pinch or scroll to zoom · Double-tap empty space to reset</div>
         <button id="btn-zoom-reset" type="button" class="zoom-reset-fab" hidden>Reset Zoom</button>
       </div>
       <div id="grid-board" class="grid-board" role="group" aria-label="Shuffled Number Grid" hidden></div>
+      <div id="handicap-curtain" class="handicap-curtain" hidden>
+        <div class="handicap-curtain__card">
+          <span class="modal-kicker">LATE-START HANDICAP</span>
+          <h3 id="handicap-curtain-title" class="handicap-curtain__title">Waiting to Enter</h3>
+          <p id="handicap-curtain-body" class="handicap-curtain__body tnum">Board unlocks once opponents score 10 pts.</p>
+          <div class="handicap-progress-track" aria-hidden="true">
+            <div id="handicap-progress-fill" class="handicap-progress-fill"></div>
+          </div>
+          <p id="handicap-curtain-sub" class="helper-text tnum">Current score: 0 / 10</p>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -343,7 +374,7 @@
         <span class="setup-label">Room Mode</span>
         <div class="chip-row">
           <button type="button" class="chip chip--sm" data-lobby-team="false">Free-for-All</button>
-          <button type="button" class="chip chip--sm" data-lobby-team="true">Teams (2v2)</button>
+          <button type="button" class="chip chip--sm" data-lobby-team="true">Teams (2v2 / 2v1)</button>
         </div>
       </div>
 
@@ -354,6 +385,28 @@
           <button type="button" class="chip chip--sm" data-room-size="3">3 Players</button>
           <button type="button" class="chip chip--sm" data-room-size="4">4 Players</button>
         </div>
+      </div>
+
+      <div id="lobby-handicap-wrap" class="setup-group" hidden>
+        <span class="setup-label">Late-Start Handicap</span>
+        <div class="chip-row">
+          <button type="button" class="chip chip--sm" data-handicap-pts="0">Off</button>
+          <button type="button" class="chip chip--sm" data-handicap-pts="5">+5 pts</button>
+          <button type="button" class="chip chip--sm" data-handicap-pts="10">+10 pts</button>
+          <button type="button" class="chip chip--sm" data-handicap-pts="15">+15 pts</button>
+          <label class="custom-timer-chip custom-timer-chip--sm" for="lobby-handicap-input">
+            <span>Custom</span>
+            <input id="lobby-handicap-input" class="custom-timer-input tnum" type="number" min="0" max="999" step="1" value="0" aria-label="Custom handicap points" />
+            <span>pts</span>
+          </label>
+        </div>
+        <div id="lobby-handicap-team-wrap" class="chip-row" hidden>
+          <span class="setup-label setup-label--inline">Starts Late:</span>
+          <button type="button" class="chip chip--sm" data-late-team="">None</button>
+          <button type="button" class="chip chip--sm" data-late-team="0">Team Indigo</button>
+          <button type="button" class="chip chip--sm" data-late-team="1">Team Rose</button>
+        </div>
+        <p id="lobby-handicap-helper" class="helper-text" hidden></p>
       </div>
 
       <p id="lobby-config-summary" class="helper-text"></p>
@@ -391,7 +444,7 @@
         <li><strong>Timeout reveal:</strong> Missing a number flashes a pulsing dashed amber ring for 1.2s so your eyes learn where it was hiding, then moves on.</li>
         <li><strong>Focus vs. Arcade:</strong> In Solo, <strong>Arcade</strong> runs 6 escalating levels (1–20 at 14s up to 1–100 at 6s) with 3 lives and -2s/-3s mis-tap penalties. In 2P/Online, mis-taps reset your streak and Arcade adds a 2s penalty.</li>
         <li><strong>Pass &amp; Play:</strong> 2–4 players take alternating turns on one device, each with a distinct color and shape (Indigo Circle, Rose Square, Emerald Triangle, Sky Hexagon). Ties break by fastest average find time.</li>
-        <li><strong>Online Room:</strong> Share a room code or invite link so 2–4 players join a waiting room, pick Free-for-All or Teams (2v2, where each 2-player team shares a color and team score), mark Ready, and race simultaneously. First tap wins the number; Arcade adds a 2s tap cooldown on mis-taps.</li>
+        <li><strong>Online Room:</strong> Share a room code or invite link so 2–4 players join a waiting room, pick Free-for-All or Teams (2v2, 2v1, or 3v1), optionally set a Late-Start Handicap so selected players or teams unlock after opponents score N points, mark Ready, and race simultaneously.</li>
         <li><strong>Zoom &amp; Pan:</strong> On Scattered Field, Honeycomb Grid, Number Islands, Chaos Jumble, and Classic Circle, pinch or scroll to zoom up to 3.2×. Double-tap empty space or click <strong>Reset Zoom</strong> to zoom back out.</li>
       </ul>
       <div class="modal-actions">

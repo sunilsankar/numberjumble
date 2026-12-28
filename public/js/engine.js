@@ -77,6 +77,15 @@
     return (teamIdx || 0) === 0 ? 'Team Indigo' : 'Team Rose';
   }
 
+  function getHandicapProgress(players, teamMode) {
+    const active = (players || []).filter((p) => !p.lateStart);
+    if (!active.length) return 0;
+    if (teamMode) {
+      return active.reduce((sum, p) => sum + (p.foundCount || 0), 0);
+    }
+    return active.reduce((mx, p) => Math.max(mx, p.foundCount || 0), 0);
+  }
+
   function resolveTeamOutcome(players) {
     const list = players || [];
     const teams = [0, 1].map((teamIdx) => {
@@ -149,6 +158,7 @@
     fastestMs,
     formatSeconds,
     teamName,
+    getHandicapProgress,
     resolveMultiOutcome,
     resolveTeamOutcome,
     resolveOnlineOutcome: resolveMultiOutcome,

@@ -37,8 +37,28 @@ PORT=8080 ./target/release/number-jumble-server
 ## Quick Start (Docker)
 ```bash
 docker build -t number-jumble-rust .
+
+# Default (activity logging disabled)
 docker run --rm -p 8080:8080 number-jumble-rust
 ```
+
+**Enable logging in Docker** (opt-in via env vars or CLI flags):
+```bash
+# Option A: Log JSON lines to stdout only (view with `docker logs -f`)
+docker run --rm -p 8080:8080 \
+  -e ENABLE_LOGGING=true \
+  -e LOG_PATH=off \
+  number-jumble-rust
+
+# Option B: Persist logs to a Docker volume + stdout (add TRUST_PROXY=true if behind HAProxy/Nginx)
+docker run --rm -p 8080:8080 \
+  -v number-jumble-logs:/app/logs \
+  -e LOG_PATH=/app/logs/number-jumble.log \
+  -e TRUST_PROXY=true \
+  number-jumble-rust
+```
+
+You can also pass CLI flags directly (e.g., `docker run --rm -p 8080:8080 number-jumble-rust /usr/local/bin/number-jumble-server --log --log-path off --trust-proxy`). Note that bind-mounting a host directory to `/app/logs` requires it to be writable by container UID `10001` (`appuser`).
 
 Open `http://localhost:8080` to play, or check `http://localhost:8080/health`.
 
@@ -73,6 +93,15 @@ Because release binaries embed all `public/` assets inside the single executable
    Group=number-jumble
    Environment=HOST=0.0.0.0
    Environment=PORT=8080
+   # Activity logging is disabled by default. To enable:
+   # - File + journald: uncomment LOG_PATH (LogsDirectory creates /var/log/number-jumble)
+   # Environment=LOG_PATH=/var/log/number-jumble/activity.log
+   # - journald only (stdout):
+   # Environment=ENABLE_LOGGING=true
+   # Environment=LOG_PATH=off
+   # - Behind HAProxy/Nginx/Caddy on another host:
+   # Environment=TRUST_PROXY=true
+   LogsDirectory=number-jumble
    ExecStart=/usr/local/bin/number-jumble-server
    Restart=on-failure
    RestartSec=3
@@ -84,26 +113,36 @@ Because release binaries embed all `public/` assets inside the single executable
    [Install]
    WantedBy=multi-user.target
    ```
+   *(Alternatively, pass CLI flags on `ExecStart`, e.g. `ExecStart=/usr/local/bin/number-jumble-server --log-path /var/log/number-jumble/activity.log` or `--log --log-path off`.)*
 
-3. **Enable and start the service:**
+3. **Enable and start (or reload after changing logging settings):**
    ```bash
    sudo systemctl daemon-reload
    sudo systemctl enable --now number-jumble
+   # After editing the unit file later:
+   sudo systemctl daemon-reload && sudo systemctl restart number-jumble
    sudo systemctl status number-jumble
    ```
 
-4. **View logs:**
+4. **View logs (when logging is enabled):**
    ```bash
    journalctl -u number-jumble -f
+   # When using LOG_PATH=/var/log/number-jumble/activity.log:
+   tail -f /var/log/number-jumble/activity.log
    ```
 
-> Change `Environment=PORT=...` (and run `sudo systemctl daemon-reload && sudo systemctl restart number-jumble`) to run on a different port. Binding ports below `1024` (like `80`) requires `AmbientCapabilities=CAP_NET_BIND_SERVICE` or placing a reverse proxy (Caddy/Nginx) in front for HTTPS/WSS.
+> Change `Environment=PORT=...` (and run `sudo systemctl daemon-reload && sudo systemctl restart number-jumble`) to run on a different port. Binding ports below `1024` (like `80`) requires `AmbientCapabilities=CAP_NET_BIND_SERVICE` or placing a reverse proxy (Caddy/Nginx/HAProxy) in front for HTTPS/WSS. When running behind a reverse proxy on a non-loopback host, pass `--trust-proxy` or set `TRUST_PROXY=true` to record real client IPs from `X-Forwarded-For`.
 
-## Environment Variables
-| Variable | Default | Description |
+## CLI Flags & Environment Variables
+Activity logging is **disabled by default** and only runs when enabled via CLI flag (`--log` / `--enable-logging` / `--log-path`) or environment variable (`ENABLE_LOGGING=true` / `LOG_PATH`).
+
+| Flag / Variable | Default | Description |
 | :--- | :--- | :--- |
 | `HOST` | `0.0.0.0` | Bind IP address |
 | `PORT` | `8080` | HTTP / WebSocket listen port |
+| `--log` / `--enable-logging` / `ENABLE_LOGGING` | `false` | Enable JSONL activity logging (`stdout` + `logs/number-jumble.log` unless `--log-path` is `off`) |
+| `--log-path <PATH>` / `LOG_PATH` | unset | Write JSONL activity logs to `<PATH>` (also enables logging; `off` for stdout-only) |
+| `--trust-proxy` / `TRUST_PROXY` | `false` | Trust `X-Forwarded-For` / `X-Real-IP` from non-loopback proxies (`true` / `1`) |
 
 ## WebSocket Room Protocol (`/ws/room/{room_code}`)
 Clients send JSON objects tagged by `"type"` with camelCase fields:
