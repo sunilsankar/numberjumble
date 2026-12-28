@@ -1,5 +1,14 @@
 # Changelog
 
+## [3.0.0] - 2026-12-28
+### Added
+- **Theme Picker Icon & Modal:** Added a Sparkles theme-selector icon (`#btn-theme-picker` / `#btn-theme-picker-game`) in the Home toolbar and Game HUD with swatch cards to switch between **Default**, **Saathvika**, and **Golden** themes (`localStorage` persisted, live `<canvas>` redraws, `Escape`/backdrop close).
+- **Saathvika Theme:** Vibrant sky-blue → indigo → magenta gradient header, pastel lavender-pink surfaces, glossy magenta-to-purple active chips, and a cyan-indigo-magenta **Start Game** button.
+- **Golden Theme:** Brushed platinum-silver cards and surfaces paired with dark slate headers, metallic gold titles (`#fde68a`), gleaming gold active chips, burnished bronze-gold **Start Game** CTA, subtle golden sparkle accents, and animated shimmer sweep (paused under `prefers-reduced-motion`).
+
+### Changed
+- Scoped Dark Mode exclusively to the **Default** theme: `#btn-theme` / `#btn-theme-game` and OS dark-mode media overrides are automatically disabled when **Saathvika** or **Golden** is active.
+
 ## [2.1.0] - 2026-12-28
 ### Added
 - **Online Handicap Matches:** Relaxed **Teams** mode to support **2v1**, **3v1**, **2v2**, and **1v1** splits alongside a configurable **Late-Start Handicap** (`Off`, `+5`, `+10`, `+15`, or custom points) from both Home setup and the Waiting Room, complete with a blurred waiting curtain and live score unlock threshold.
