@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.1.0] - 2026-12-28
+### Added
+- **Online Handicap Matches:** Relaxed **Teams** mode to support **2v1**, **3v1**, **2v2**, and **1v1** splits alongside a configurable **Late-Start Handicap** (`Off`, `+5`, `+10`, `+15`, or custom points) from both Home setup and the Waiting Room, complete with a blurred waiting curtain and live score unlock threshold.
+- **Opt-In Activity Logging:** Added structured JSON-lines activity logging with client IP resolution (`page_visit`, `player_login`, `local_match_start`, and WebSocket multiplayer lifecycle events), disabled by default and enabled via CLI flags (`--log`, `--enable-logging`, `--log-path`) or environment variables (`ENABLE_LOGGING`, `LOG_PATH`, `TRUST_PROXY`).
+
+### Changed
+- Documented Docker, `systemd`, and reverse-proxy logging configuration in `README.md` (`Dockerfile` logging also disabled by default).
+
 ## [2.0.1] - 2026-12-26
 ### Changed
 - **Colorful UI Refresh:** Added multi-hue screen gradients, rainbow top bars on the Setup card and HUD, per-section setup accents (`Indigo`, `Sky`, `Emerald`, `Amber`, `Rose`) with light/dark text contrast tokens, tinted toolbar icons, gradient timer/navigation buttons, and an emerald-to-sky **Start Game** button.
