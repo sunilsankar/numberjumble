@@ -40,6 +40,8 @@
     const html = document.documentElement;
     if (themeMode === 'LIGHT') html.setAttribute('data-theme', 'light');
     else if (themeMode === 'DARK') html.setAttribute('data-theme', 'dark');
+    else if (themeMode === 'SAATHVIKA') html.setAttribute('data-theme', 'saathvika');
+    else if (themeMode === 'GOLDEN') html.setAttribute('data-theme', 'golden');
     else html.removeAttribute('data-theme');
   }
 
@@ -188,6 +190,7 @@
     const btnResultsHomeLabel = el('btn-results-home-label');
     const resultsWaitingNote = el('results-waiting-note');
 
+    const modalThemes = el('modal-themes');
     const modalHowto = el('modal-howto');
     const toastEl = el('toast');
     const confettiCanvas = el('confetti-canvas');
@@ -515,7 +518,13 @@
       const hapticsBtn = el('btn-haptics');
       const themeBtn = el('btn-theme');
       const themeGameBtn = el('btn-theme-game');
+      const themePickerBtn = el('btn-theme-picker');
+      const themePickerGameBtn = el('btn-theme-picker-game');
       const darkActive = isEffectiveDark(settings.themeMode);
+      const saathvikaActive = settings.themeMode === 'SAATHVIKA';
+      const goldenActive = settings.themeMode === 'GOLDEN';
+      const customThemeActive = saathvikaActive || goldenActive;
+      const pickerLabel = saathvikaActive ? 'Theme: Saathvika' : (goldenActive ? 'Theme: Golden' : 'Theme: Default');
 
       [soundBtn, soundGameBtn].forEach((btn) => {
         btn.classList.toggle('icon-btn--muted', !settings.soundEnabled);
@@ -527,9 +536,24 @@
       hapticsBtn.setAttribute('aria-pressed', String(settings.hapticsEnabled));
 
       [themeBtn, themeGameBtn].forEach((btn) => {
+        btn.hidden = customThemeActive;
         btn.title = darkActive ? 'Switch to Light Mode' : 'Switch to Dark Mode';
         btn.setAttribute('aria-label', btn.title);
         btn.setAttribute('aria-pressed', String(darkActive));
+      });
+      [themePickerBtn, themePickerGameBtn].forEach((btn) => {
+        btn.classList.toggle('icon-btn--saathvika-active', saathvikaActive);
+        btn.classList.toggle('icon-btn--golden-active', goldenActive);
+        btn.title = pickerLabel;
+        btn.setAttribute('aria-label', pickerLabel);
+      });
+      const activeChoice = saathvikaActive ? 'SAATHVIKA' : (goldenActive ? 'GOLDEN' : (darkActive ? '' : 'LIGHT'));
+      document.querySelectorAll('[data-theme-choice]').forEach((btn) => {
+        const isCurrent = btn.dataset.themeChoice === activeChoice;
+        btn.classList.toggle('theme-option--active', isCurrent);
+        btn.setAttribute('aria-pressed', String(isCurrent));
+        const badge = btn.querySelector('.theme-option__badge');
+        if (badge) badge.hidden = !isCurrent;
       });
       el('theme-icon-sun').hidden = !darkActive;
       el('theme-icon-moon').hidden = darkActive;
@@ -2432,15 +2456,26 @@
       }
     }
 
-    function toggleTheme() {
-      settings.themeMode = isEffectiveDark(settings.themeMode) ? 'LIGHT' : 'DARK';
-      applyTheme(settings.themeMode);
+    function setThemeMode(nextTheme, label) {
+      settings.themeMode = nextTheme;
+      applyTheme(nextTheme);
       Storage.saveSettings(settings);
       syncHomeUI();
       if (activeScreen === 'GAME' && game.config && game.config.layout !== 'SHUFFLED_GRID') {
         canvasRenderer.draw();
       }
-      showToast(settings.themeMode === 'DARK' ? 'Dark mode' : 'Light mode');
+      showToast(label);
+    }
+
+    function toggleTheme() {
+      if (settings.themeMode === 'SAATHVIKA' || settings.themeMode === 'GOLDEN') return;
+      const next = isEffectiveDark(settings.themeMode) ? 'LIGHT' : 'DARK';
+      setThemeMode(next, next === 'DARK' ? 'Dark mode' : 'Light mode');
+    }
+
+    function openThemePicker() {
+      syncHomeUI();
+      modalThemes.hidden = false;
     }
 
     el('btn-sound').addEventListener('click', toggleSound);
@@ -2455,6 +2490,24 @@
 
     el('btn-theme').addEventListener('click', toggleTheme);
     el('btn-theme-game').addEventListener('click', toggleTheme);
+    el('btn-theme-picker').addEventListener('click', openThemePicker);
+    el('btn-theme-picker-game').addEventListener('click', openThemePicker);
+    el('btn-themes-close').addEventListener('click', () => { modalThemes.hidden = true; });
+    modalThemes.addEventListener('click', (e) => {
+      if (e.target === modalThemes) modalThemes.hidden = true;
+    });
+    document.querySelectorAll('[data-theme-choice]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const choice = btn.dataset.themeChoice;
+        const labels = {
+          LIGHT: 'Default theme',
+          SAATHVIKA: 'Saathvika theme',
+          GOLDEN: 'Golden theme'
+        };
+        modalThemes.hidden = true;
+        setThemeMode(choice, labels[choice] || 'Theme updated');
+      });
+    });
 
     // Unlock Web Audio on the very first user gesture anywhere in the app.
     document.addEventListener('pointerdown', () => Audio.unlock(), { once: true, passive: true });
@@ -2564,6 +2617,10 @@
       const typing = tag === 'INPUT' || tag === 'TEXTAREA';
       if (typing) return;
 
+      if (!modalThemes.hidden && e.key === 'Escape') {
+        modalThemes.hidden = true;
+        return;
+      }
       if (!modalHowto.hidden && e.key === 'Escape') {
         modalHowto.hidden = true;
         return;
@@ -2593,7 +2650,7 @@
         if ((e.key === 'r' || e.key === 'R') && game.config && game.config.layout !== 'SHUFFLED_GRID') {
           canvasRenderer.resetZoom();
         }
-      } else if (activeScreen === 'HOME' && e.key === 'Enter' && modalHowto.hidden && overlayOnlineLobby.hidden) {
+      } else if (activeScreen === 'HOME' && e.key === 'Enter' && modalHowto.hidden && modalThemes.hidden && overlayOnlineLobby.hidden) {
         if (settings.mode === 'ONLINE') joinOrOpenOnlineLobby();
         else startMatch(null);
       }

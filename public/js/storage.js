@@ -38,6 +38,9 @@
       if (merged.mode !== 'SOLO' && merged.mode !== 'PASS_AND_PLAY' && merged.mode !== 'ONLINE') {
         merged.mode = 'SOLO';
       }
+      if (merged.themeMode !== 'LIGHT' && merged.themeMode !== 'DARK' && merged.themeMode !== 'SYSTEM' && merged.themeMode !== 'SAATHVIKA' && merged.themeMode !== 'GOLDEN') {
+        merged.themeMode = 'SYSTEM';
+      }
       return merged;
     } catch (_) {
       return Object.assign({}, DEFAULT_SETTINGS);
